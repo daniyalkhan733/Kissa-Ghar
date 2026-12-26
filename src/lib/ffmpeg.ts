@@ -17,10 +17,6 @@ function srtTime(seconds: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)},${pad(rem, 3)}`;
 }
 
-function vttTime(seconds: number): string {
-  return srtTime(seconds).replace(",", ".");
-}
-
 function getEffectiveDuration(scene: SceneItem): { start: number; end: number; duration: number } {
   const starred = scene.takes.find((t) => t.id === scene.starredTakeId);
   const rawDur = starred?.durationSec ?? scene.durationSec;

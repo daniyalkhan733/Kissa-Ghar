@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -55,16 +55,6 @@ export function Stage1Script({
   const [expandedSceneId, setExpandedSceneId] = useState<string | null>(
     project.scenes[0]?.id ?? null
   );
-
-  // Reset form state cleanly whenever the user switches or creates a project
-  useEffect(() => {
-    setIdea(project.idea || "");
-    setTargetDuration(project.targetDurationSec || 35);
-    setTone(project.styleBible.tone || TONE_PRESETS[0]);
-    setSitcomMode(project.styleBible.preset === "office-sitcom");
-    setExpandedSceneId(project.scenes[0]?.id ?? null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project.id]);
 
   const orderedScenes = [...project.scenes].sort((a, b) => a.order - b.order);
   const totalSec = orderedScenes.reduce((sum, s) => sum + s.durationSec, 0);

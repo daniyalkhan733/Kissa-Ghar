@@ -17,29 +17,30 @@ interface ABCompareModalProps {
 }
 
 function useTakeMediaUrl(take?: VideoTake) {
-  const [url, setUrl] = useState<string | undefined>(take?.demoFrameUrl);
+  const [blobEntry, setBlobEntry] = useState<{ id: string; url: string } | undefined>(undefined);
+  const takeId = take?.id;
+  const hasVideoBlob = Boolean(take?.hasVideoBlob);
+
   useEffect(() => {
+    if (!takeId || !hasVideoBlob) return;
     let active = true;
     let objUrl: string | undefined;
-    if (!take) {
-      setUrl(undefined);
-      return;
-    }
-    if (take.hasVideoBlob) {
-      getBlob(takeBlobKey(take.id)).then((blob) => {
-        if (!active || !blob) return;
-        objUrl = URL.createObjectURL(blob);
-        setUrl(objUrl);
-      });
-    } else {
-      setUrl(take.demoFrameUrl);
-    }
+    getBlob(takeBlobKey(takeId)).then((blob) => {
+      if (!active || !blob) return;
+      objUrl = URL.createObjectURL(blob);
+      setBlobEntry({ id: takeId, url: objUrl });
+    });
     return () => {
       active = false;
       if (objUrl) URL.revokeObjectURL(objUrl);
     };
-  }, [take]);
-  return url;
+  }, [takeId, hasVideoBlob]);
+
+  if (!take) return undefined;
+  if (take.hasVideoBlob) {
+    return blobEntry?.id === take.id ? blobEntry.url : undefined;
+  }
+  return take.demoFrameUrl;
 }
 
 export function ABCompareModal({

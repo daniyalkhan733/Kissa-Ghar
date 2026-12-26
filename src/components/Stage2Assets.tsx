@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { buildStyleSummary } from "@/lib/constants";
-import { extractLastFrameFromVideo, fileToDataUrl, uid } from "@/lib/media";
+import { extractLastFrameFromVideo, fileToDataUrl, nowMs, uid } from "@/lib/media";
 import type {
   Project,
   ProjectAsset,
@@ -141,7 +141,7 @@ export function Stage2Assets({
         mimeType: "image/jpeg",
         hasBlob: true,
         previewUrl: dataUrl.length < 140000 ? dataUrl : undefined,
-        createdAt: Date.now(),
+        createdAt: nowMs(),
       };
 
       onUpdateProject((prev) => ({

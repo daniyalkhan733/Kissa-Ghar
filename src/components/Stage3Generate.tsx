@@ -19,7 +19,7 @@ import { buildStyleSummary, RESOLUTION_META, resolveSpeakerVoice } from "@/lib/c
 import { estimateBatchCost, estimateVideoCost, formatUsd } from "@/lib/cost";
 import { renderFreeAnimatedClip, type FreeMotionConfig } from "@/lib/freeRender";
 import { renderSitcomAnimatedClip } from "@/lib/sitcomRenderer";
-import { base64ToBlob, blobToBase64, dataUrlToBlob, uid } from "@/lib/media";
+import { base64ToBlob, blobToBase64, dataUrlToBlob, nowMs, uid } from "@/lib/media";
 import type {
   GenerationMode,
   Project,
@@ -40,27 +40,30 @@ interface Stage3GenerateProps {
 }
 
 export function TakePreviewMedia({ take }: { take: VideoTake }) {
-  const [url, setUrl] = useState<string | undefined>(take.demoFrameUrl);
+  const [blobEntry, setBlobEntry] = useState<{ id: string; url: string } | undefined>(undefined);
 
   useEffect(() => {
+    if (!take.hasVideoBlob) return;
     let active = true;
     let objUrl: string | undefined;
 
-    if (take.hasVideoBlob) {
-      getBlob(takeBlobKey(take.id)).then((blob) => {
-        if (!active || !blob) return;
-        objUrl = URL.createObjectURL(blob);
-        setUrl(objUrl);
-      });
-    } else {
-      setUrl(take.demoFrameUrl);
-    }
+    getBlob(takeBlobKey(take.id)).then((blob) => {
+      if (!active || !blob) return;
+      objUrl = URL.createObjectURL(blob);
+      setBlobEntry({ id: take.id, url: objUrl });
+    });
 
     return () => {
       active = false;
       if (objUrl) URL.revokeObjectURL(objUrl);
     };
-  }, [take.id, take.hasVideoBlob, take.demoFrameUrl]);
+  }, [take.id, take.hasVideoBlob]);
+
+  const url = take.hasVideoBlob
+    ? blobEntry?.id === take.id
+      ? blobEntry.url
+      : undefined
+    : take.demoFrameUrl;
 
   if (take.status === "queued" || take.status === "generating") {
     return (
@@ -102,14 +105,17 @@ export function Stage3Generate({
   onNextStage,
 }: Stage3GenerateProps) {
   const { pushToast } = useToast();
-  const [mode, setMode] = useState<GenerationMode>(prefs.generationMode || "free");
+  const prefMode: GenerationMode = prefs.generationMode || "free";
+  const [modeOverride, setModeOverride] = useState<{
+    prefMode: GenerationMode;
+    value: GenerationMode;
+  } | null>(null);
+  const mode: GenerationMode =
+    modeOverride?.prefMode === prefMode ? modeOverride.value : prefMode;
+  const setMode = (next: GenerationMode) => setModeOverride({ prefMode, value: next });
   const [resolution, setResolution] = useState<VideoResolution>(prefs.defaultResolution);
   const [renderProgress, setRenderProgress] = useState<Record<string, number>>({});
   const [queueRunning, setQueueRunning] = useState(false);
-
-  useEffect(() => {
-    setMode(prefs.generationMode || "free");
-  }, [prefs.generationMode]);
   const [queuePaused, setQueuePaused] = useState(false);
   const pausedRef = useRef(false);
   const [editInputs, setEditInputs] = useState<Record<string, string>>({});
@@ -260,7 +266,7 @@ export function Stage3Generate({
       model: `${prefs.textModel} + Canvas`,
       estimatedCostUsd: 0,
       hasVideoBlob: false,
-      createdAt: Date.now(),
+      createdAt: nowMs(),
     };
 
     onUpdateProject((prev) => ({
@@ -521,7 +527,7 @@ export function Stage3Generate({
       model: prefs.videoModel,
       estimatedCostUsd: estCost,
       hasVideoBlob: false,
-      createdAt: Date.now(),
+      createdAt: nowMs(),
     };
 
     onUpdateProject((prev) => ({
@@ -702,7 +708,7 @@ export function Stage3Generate({
       model: prefs.videoModel,
       estimatedCostUsd: estCost,
       hasVideoBlob: false,
-      createdAt: Date.now(),
+      createdAt: nowMs(),
     };
 
     onUpdateProject((prev) => ({

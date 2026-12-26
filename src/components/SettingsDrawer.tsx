@@ -44,10 +44,6 @@ export function SettingsDrawer({
   const [draft, setDraft] = useState<StudioPreferences>(prefs);
 
   useEffect(() => {
-    setDraft(prefs);
-  }, [prefs, open]);
-
-  useEffect(() => {
     if (open) {
       getStorageEstimate().then(setStorageInfo);
     }
@@ -133,8 +129,8 @@ export function SettingsDrawer({
         className="absolute inset-0 bg-black/70 backdrop-blur-sm"
         onClick={onClose}
       />
-      <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-white/10 bg-[#0d0d11] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+      <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-indigo-200/10 bg-[#0e0c21] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-indigo-200/10 px-5 py-4">
           <div>
             <h2 className="text-base font-semibold text-zinc-100">Studio Settings</h2>
             <p className="text-xs text-zinc-400">API key, models & generation defaults</p>

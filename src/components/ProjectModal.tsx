@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Sparkles, X } from "lucide-react";
 import { ASPECT_RATIO_META, STYLE_PRESETS } from "@/lib/constants";
 import { uid } from "@/lib/media";
@@ -21,37 +21,27 @@ export function ProjectModal({
   onClose,
   onSave,
 }: ProjectModalProps) {
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("9:16");
-  const [preset, setPreset] = useState<StylePreset>("pixar-3d");
-  const [customStyle, setCustomStyle] = useState("");
-  const [palette, setPalette] = useState(STYLE_PRESETS["pixar-3d"].palette);
-  const [lighting, setLighting] = useState(STYLE_PRESETS["pixar-3d"].lighting);
-  const [tone, setTone] = useState("Warm, cinematic, wondrous");
-
-  useEffect(() => {
-    if (!open) return;
-    if (mode === "edit" && initial) {
-      setTitle(initial.title);
-      setDescription(initial.description);
-      setAspectRatio(initial.aspectRatio);
-      setPreset(initial.styleBible.preset);
-      setCustomStyle(initial.styleBible.customStyle || "");
-      setPalette(initial.styleBible.palette);
-      setLighting(initial.styleBible.lighting);
-      setTone(initial.styleBible.tone);
-    } else {
-      setTitle("");
-      setDescription("");
-      setAspectRatio("9:16");
-      setPreset("pixar-3d");
-      setCustomStyle("");
-      setPalette(STYLE_PRESETS["pixar-3d"].palette);
-      setLighting(STYLE_PRESETS["pixar-3d"].lighting);
-      setTone("Warm, cinematic, wondrous");
-    }
-  }, [open, mode, initial]);
+  const editing = mode === "edit" && Boolean(initial);
+  const [title, setTitle] = useState(editing ? initial!.title : "");
+  const [description, setDescription] = useState(editing ? initial!.description : "");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>(
+    editing ? initial!.aspectRatio : "9:16"
+  );
+  const [preset, setPreset] = useState<StylePreset>(
+    editing ? initial!.styleBible.preset : "pixar-3d"
+  );
+  const [customStyle, setCustomStyle] = useState(
+    editing ? initial!.styleBible.customStyle || "" : ""
+  );
+  const [palette, setPalette] = useState(
+    editing ? initial!.styleBible.palette : STYLE_PRESETS["pixar-3d"].palette
+  );
+  const [lighting, setLighting] = useState(
+    editing ? initial!.styleBible.lighting : STYLE_PRESETS["pixar-3d"].lighting
+  );
+  const [tone, setTone] = useState(
+    editing ? initial!.styleBible.tone : "Warm, cinematic, wondrous"
+  );
 
   if (!open) return null;
 
@@ -118,9 +108,9 @@ export function ProjectModal({
       <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} />
       <form
         onSubmit={handleSubmit}
-        className="relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0d0d11] shadow-2xl"
+        className="relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-indigo-200/10 bg-[#0e0c21] shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-indigo-200/10 px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
               <Sparkles className="h-4 w-4" />

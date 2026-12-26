@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { buildStyleSummary, TTS_VOICE_OPTIONS } from "@/lib/constants";
-import { base64ToBlob, fileToDataUrl, safeFilename, triggerDownload, uid } from "@/lib/media";
+import { base64ToBlob, fileToDataUrl, triggerDownload, uid } from "@/lib/media";
 import type {
   AssetCategory,
   GlobalCharacter,
@@ -56,27 +56,30 @@ export function AssetThumb({
   asset: { id: string; name: string; hasBlob: boolean; previewUrl?: string };
   className?: string;
 }) {
-  const [url, setUrl] = useState<string | undefined>(asset.previewUrl);
+  const [blobEntry, setBlobEntry] = useState<{ id: string; url: string } | undefined>(undefined);
 
   useEffect(() => {
+    if (!asset.hasBlob) return;
     let active = true;
     let objectUrl: string | undefined;
 
-    if (asset.hasBlob) {
-      getBlob(assetBlobKey(asset.id)).then((blob) => {
-        if (!active || !blob) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      });
-    } else {
-      setUrl(asset.previewUrl);
-    }
+    getBlob(assetBlobKey(asset.id)).then((blob) => {
+      if (!active || !blob) return;
+      objectUrl = URL.createObjectURL(blob);
+      setBlobEntry({ id: asset.id, url: objectUrl });
+    });
 
     return () => {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [asset.id, asset.hasBlob, asset.previewUrl]);
+  }, [asset.id, asset.hasBlob]);
+
+  const url = asset.hasBlob
+    ? blobEntry?.id === asset.id
+      ? blobEntry.url
+      : undefined
+    : asset.previewUrl;
 
   if (!url) {
     return (
@@ -89,25 +92,28 @@ export function AssetThumb({
 }
 
 function VaultThumb({ char }: { char: GlobalCharacter }) {
-  const [url, setUrl] = useState<string | undefined>(char.previewUrl);
+  const [blobEntry, setBlobEntry] = useState<{ id: string; url: string } | undefined>(undefined);
 
   useEffect(() => {
+    if (!char.hasBlob) return;
     let active = true;
     let obj: string | undefined;
-    if (char.hasBlob) {
-      getBlob(vaultBlobKey(char.id)).then((blob) => {
-        if (!active || !blob) return;
-        obj = URL.createObjectURL(blob);
-        setUrl(obj);
-      });
-    } else {
-      setUrl(char.previewUrl);
-    }
+    getBlob(vaultBlobKey(char.id)).then((blob) => {
+      if (!active || !blob) return;
+      obj = URL.createObjectURL(blob);
+      setBlobEntry({ id: char.id, url: obj });
+    });
     return () => {
       active = false;
       if (obj) URL.revokeObjectURL(obj);
     };
-  }, [char.id, char.hasBlob, char.previewUrl]);
+  }, [char.id, char.hasBlob]);
+
+  const url = char.hasBlob
+    ? blobEntry?.id === char.id
+      ? blobEntry.url
+      : undefined
+    : char.previewUrl;
 
   if (!url) {
     return (
@@ -459,8 +465,8 @@ export function AssetLibraryDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
-      <aside className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-white/10 bg-[#0d0d11] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+      <aside className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-indigo-200/10 bg-[#0e0c21] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-indigo-200/10 px-5 py-4">
           <div>
             <h2 className="text-base font-semibold text-zinc-100">Characters & Assets</h2>
             <p className="text-xs text-zinc-400">

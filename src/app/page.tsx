@@ -5,11 +5,10 @@ import {
   Clapperboard,
   Download,
   Film,
-  Flame,
   FolderPlus,
+  HardDrive,
   ImagePlus,
   Layers,
-  Loader2,
   Play,
   Settings,
   SlidersHorizontal,
@@ -18,6 +17,7 @@ import {
   Upload,
 } from "lucide-react";
 import { AssetLibraryDrawer } from "@/components/AssetLibraryDrawer";
+import { BrandLogo, BrandSplash } from "@/components/BrandSplash";
 import { ProjectModal } from "@/components/ProjectModal";
 import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { Stage1Script } from "@/components/Stage1Script";
@@ -26,7 +26,6 @@ import { Stage3Generate } from "@/components/Stage3Generate";
 import { Stage4Preview } from "@/components/Stage4Preview";
 import { useToast } from "@/components/ToastProvider";
 import {
-  APP_NAME,
   createDemoProject,
   DEFAULT_PREFERENCES,
   STYLE_PRESETS,
@@ -59,6 +58,10 @@ const STAGES: Array<{
 export default function KissaGharStudio() {
   const { pushToast } = useToast();
   const [hydrated, setHydrated] = useState(false);
+  const [bootProgress, setBootProgress] = useState(14);
+  const [bootStatus, setBootStatus] = useState("Initializing workspace...");
+  const [splashExiting, setSplashExiting] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
   const [prefs, setPrefs] = useState<StudioPreferences>(DEFAULT_PREFERENCES);
   const [hasEnvKey, setHasEnvKey] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -76,9 +79,16 @@ export default function KissaGharStudio() {
 
   useEffect(() => {
     let alive = true;
+    const startedAt = Date.now();
+    let exitTimer: number | undefined;
+    let doneTimer: number | undefined;
+
     (async () => {
       const loadedPrefs = loadPreferences();
-      if (alive) setPrefs(loadedPrefs);
+      if (!alive) return;
+      setPrefs(loadedPrefs);
+      setBootProgress(34);
+      setBootStatus("Checking studio engine...");
 
       // Probe server env fallback safely (returns only boolean)
       fetch("/api/validate", { method: "GET" })
@@ -87,6 +97,11 @@ export default function KissaGharStudio() {
           if (alive && j?.hasEnvKey) setHasEnvKey(true);
         })
         .catch(() => {});
+
+      await new Promise((r) => window.setTimeout(r, 120));
+      if (!alive) return;
+      setBootProgress(68);
+      setBootStatus("Loading local projects & vault...");
 
       const loadedList = await loadAllProjects();
       if (!alive) return;
@@ -122,10 +137,24 @@ export default function KissaGharStudio() {
       const preferredId = loadedPrefs.activeProjectId;
       const found = list.find((p) => p.id === preferredId);
       setActiveProjectId(found ? found.id : list[0]?.id || "");
+      setBootProgress(100);
+      setBootStatus("Studio ready");
       setHydrated(true);
+
+      const minSplashMs = 950;
+      const remaining = Math.max(120, minSplashMs - (Date.now() - startedAt));
+      exitTimer = window.setTimeout(() => {
+        if (!alive) return;
+        setSplashExiting(true);
+        doneTimer = window.setTimeout(() => {
+          if (alive) setSplashDone(true);
+        }, 480);
+      }, remaining);
     })();
     return () => {
       alive = false;
+      if (exitTimer) window.clearTimeout(exitTimer);
+      if (doneTimer) window.clearTimeout(doneTimer);
     };
   }, []);
 
@@ -210,19 +239,16 @@ export default function KissaGharStudio() {
     (hasEnvKey && !prefs.apiKey) ||
     Boolean(prefs.apiKey.trim());
 
-  if (!hydrated) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#09090b] text-zinc-400">
-        <div className="flex items-center gap-3 text-sm">
-          <Loader2 className="h-5 w-5 animate-spin text-amber-400" />
-          Loading Kissa Ghar Studio...
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="studio-grid-bg min-h-screen bg-[#09090b] text-zinc-100">
+    <div className="studio-grid-bg flex min-h-screen flex-col bg-[#090814] text-[#f4f5fc]">
+      {!splashDone && (
+        <BrandSplash
+          progress={bootProgress}
+          statusText={bootStatus}
+          exiting={splashExiting}
+        />
+      )}
+
       <input
         ref={importRef}
         type="file"
@@ -231,26 +257,15 @@ export default function KissaGharStudio() {
         className="hidden"
       />
 
-      {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#09090b]/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      {/* Top Application Chrome */}
+      <header className="sticky top-0 z-30 border-b border-indigo-200/10 bg-[#0b0a1a]/85 backdrop-blur-xl">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#fcac20]/40 to-transparent" />
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           {/* Brand + Project Switcher */}
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 text-zinc-950 shadow-lg shadow-amber-500/20">
-                <Flame className="h-5 w-5 fill-zinc-950" />
-              </div>
-              <div className="hidden sm:block">
-                <h1 className="text-sm font-bold tracking-tight text-white leading-none">
-                  {APP_NAME}
-                </h1>
-                <p className="mt-0.5 text-[10px] uppercase tracking-widest text-amber-400/90">
-                  Story Studio
-                </p>
-              </div>
-            </div>
+            <BrandLogo />
 
-            <span className="hidden h-5 w-px bg-white/10 sm:inline-block" />
+            <span className="hidden h-5 w-px bg-indigo-200/15 sm:inline-block" />
 
             <div className="flex items-center gap-1.5">
               <select
@@ -259,10 +274,10 @@ export default function KissaGharStudio() {
                   setActiveProjectId(e.target.value);
                   handleUpdatePrefs({ ...prefs, activeProjectId: e.target.value });
                 }}
-                className="max-w-[180px] truncate rounded-lg border border-white/10 bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-zinc-100 focus:border-amber-500/60 focus:outline-none sm:max-w-[240px]"
+                className="max-w-[180px] truncate rounded-lg border border-indigo-200/10 bg-[#121028] px-2.5 py-1.5 text-xs font-medium text-[#f4f5fc] focus:border-[#fcac20]/60 focus:outline-none sm:max-w-[240px]"
               >
                 {projects.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-zinc-950">
+                  <option key={p.id} value={p.id} className="bg-[#121028]">
                     {p.title}
                     {p.isDemo ? " (Demo)" : ""}
                   </option>
@@ -271,7 +286,7 @@ export default function KissaGharStudio() {
 
               <button
                 onClick={() => setProjectModal({ open: true, mode: "create" })}
-                className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition hover:bg-amber-500/20 hover:text-amber-300"
+                className="rounded-lg border border-indigo-200/10 bg-white/[0.04] p-1.5 text-indigo-100/80 transition hover:border-[#fcac20]/40 hover:bg-[#fcac20]/15 hover:text-[#fcac20]"
                 title="New project"
               >
                 <FolderPlus className="h-4 w-4" />
@@ -281,14 +296,14 @@ export default function KissaGharStudio() {
                 <>
                   <button
                     onClick={() => setProjectModal({ open: true, mode: "edit" })}
-                    className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition hover:bg-white/10"
+                    className="rounded-lg border border-indigo-200/10 bg-white/[0.04] p-1.5 text-indigo-100/80 transition hover:bg-white/10"
                     title="Edit project & Style Bible"
                   >
                     <SlidersHorizontal className="h-4 w-4" />
                   </button>
                   <button
                     onClick={handleDeleteCurrentProject}
-                    className="hidden rounded-lg border border-white/10 bg-white/5 p-1.5 text-zinc-400 transition hover:bg-rose-500/20 hover:text-rose-300 sm:inline-flex"
+                    className="hidden rounded-lg border border-indigo-200/10 bg-white/[0.04] p-1.5 text-indigo-200/60 transition hover:bg-rose-500/20 hover:text-rose-300 sm:inline-flex"
                     title="Delete current project"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -300,20 +315,20 @@ export default function KissaGharStudio() {
 
           {/* Right Controls: Models, Spend, Assets, Backup, Settings */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-zinc-950 px-2.5 py-1 text-[10px] text-zinc-400 lg:flex">
-              <Film className="h-3 w-3 text-amber-400" />
-              <span className="font-mono text-zinc-200">{prefs.textModel}</span>
-              <span className="text-zinc-600">•</span>
+            <div className="hidden items-center gap-1.5 rounded-full border border-indigo-200/10 bg-[#121028] px-2.5 py-1 text-[10px] text-indigo-200/65 lg:flex">
+              <Film className="h-3 w-3 text-[#fcac20]" />
+              <span className="font-mono text-indigo-100">{prefs.textModel}</span>
+              <span className="text-indigo-200/30">•</span>
               {prefs.generationMode === "free" ? (
                 <span className="font-semibold text-emerald-400">Free $0 Mode</span>
               ) : (
-                <span className="font-mono text-amber-300">{prefs.videoModel}</span>
+                <span className="font-mono text-[#fcac20]">{prefs.videoModel}</span>
               )}
             </div>
 
             {activeProject && (
               <span
-                className="hidden rounded-full border border-white/10 bg-zinc-950 px-2.5 py-1 font-mono text-[11px] text-zinc-300 md:inline-flex"
+                className="hidden rounded-full border border-indigo-200/10 bg-[#121028] px-2.5 py-1 font-mono text-[11px] text-indigo-100/90 md:inline-flex"
                 title="Cumulative estimated project spend"
               >
                 {formatUsd(sumProjectSpend(activeProject.spendLedger))}
@@ -323,11 +338,11 @@ export default function KissaGharStudio() {
             {activeProject && (
               <button
                 onClick={() => setAssetDrawerOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200/10 bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-indigo-100 transition hover:bg-white/10"
               >
-                <ImagePlus className="h-3.5 w-3.5 text-amber-400" />
+                <ImagePlus className="h-3.5 w-3.5 text-[#fcac20]" />
                 <span className="hidden sm:inline">Assets</span>
-                <span className="rounded bg-white/10 px-1 text-[10px]">
+                <span className="rounded bg-indigo-200/10 px-1 text-[10px]">
                   {activeProject.assets.length}
                 </span>
               </button>
@@ -335,7 +350,7 @@ export default function KissaGharStudio() {
 
             <button
               onClick={() => importRef.current?.click()}
-              className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-zinc-300 hover:bg-white/10"
+              className="rounded-lg border border-indigo-200/10 bg-white/[0.04] p-1.5 text-indigo-100/80 hover:bg-white/10"
               title="Import project JSON"
             >
               <Upload className="h-4 w-4" />
@@ -351,7 +366,7 @@ export default function KissaGharStudio() {
                     `${safeFilename(activeProject.title)}-backup.json`
                   )
                 }
-                className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-zinc-300 hover:bg-white/10"
+                className="rounded-lg border border-indigo-200/10 bg-white/[0.04] p-1.5 text-indigo-100/80 hover:bg-white/10"
                 title="Export project JSON backup"
               >
                 <Download className="h-4 w-4" />
@@ -360,7 +375,7 @@ export default function KissaGharStudio() {
 
             <button
               onClick={() => setSettingsOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:border-amber-500/50"
+              className="inline-flex items-center gap-2 rounded-lg border border-indigo-200/15 bg-[#161430] px-3 py-1.5 text-xs font-medium text-white transition hover:border-[#fcac20]/50"
             >
               <span
                 className={`h-2 w-2 rounded-full ${
@@ -368,7 +383,7 @@ export default function KissaGharStudio() {
                     ? "bg-rose-500"
                     : keyConnected
                       ? "bg-emerald-400"
-                      : "bg-amber-400/70"
+                      : "bg-[#fcac20]/80"
                 }`}
               />
               <Settings className="h-3.5 w-3.5" />
@@ -381,8 +396,8 @@ export default function KissaGharStudio() {
       </header>
 
       {/* Main Workspace */}
-      {activeProject && (
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      {hydrated && activeProject && (
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
           {/* Project banner + 4-stage stepper */}
           <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div className="min-w-0">
@@ -390,10 +405,10 @@ export default function KissaGharStudio() {
                 <h2 className="truncate text-xl font-bold tracking-tight text-white">
                   {activeProject.title}
                 </h2>
-                <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-zinc-300">
+                <span className="rounded-full border border-indigo-200/15 bg-[#121028] px-2 py-0.5 font-mono text-[10px] text-indigo-200/85">
                   {activeProject.aspectRatio}
                 </span>
-                <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                <span className="rounded-full border border-[#fcac20]/30 bg-[#fcac20]/10 px-2 py-0.5 text-[10px] font-medium text-[#fcac20]">
                   {STYLE_PRESETS[activeProject.styleBible.preset].label}
                 </span>
                 {activeProject.isDemo && (
@@ -402,13 +417,13 @@ export default function KissaGharStudio() {
                   </span>
                 )}
               </div>
-              <p className="mt-1 max-w-2xl text-xs text-zinc-400">
+              <p className="mt-1 max-w-2xl text-xs text-indigo-200/60">
                 {activeProject.description || activeProject.idea}
               </p>
             </div>
 
             {/* 4-Stage Navigation */}
-            <nav className="flex shrink-0 overflow-x-auto rounded-xl border border-white/10 bg-[#101014] p-1">
+            <nav className="flex shrink-0 overflow-x-auto rounded-xl border border-indigo-200/10 bg-[#100e26] p-1 shadow-inner shadow-black/30">
               {STAGES.map(({ id, step, label, icon: Icon }) => {
                 const active = stage === id;
                 return (
@@ -417,13 +432,13 @@ export default function KissaGharStudio() {
                     onClick={() => setStage(id)}
                     className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition ${
                       active
-                        ? "bg-amber-500 text-zinc-950 shadow"
-                        : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+                        ? "bg-[#fcac20] text-[#141130] shadow-md shadow-[#fcac20]/20"
+                        : "text-indigo-200/65 hover:bg-white/5 hover:text-white"
                     }`}
                   >
                     <span
                       className={`flex h-4 w-4 items-center justify-center rounded-full font-mono text-[10px] font-bold ${
-                        active ? "bg-zinc-950/20 text-zinc-950" : "bg-white/10 text-zinc-400"
+                        active ? "bg-[#141130]/15 text-[#141130]" : "bg-white/10 text-indigo-200/70"
                       }`}
                     >
                       {step}
@@ -439,6 +454,7 @@ export default function KissaGharStudio() {
           {/* Active Stage Body */}
           {stage === "script" && (
             <Stage1Script
+              key={activeProject.id}
               project={activeProject}
               prefs={prefs}
               onUpdateProject={handleUpdateProject}
@@ -475,8 +491,56 @@ export default function KissaGharStudio() {
         </main>
       )}
 
+      {/* Sleek Software Status Footer Bar */}
+      <footer className="mt-auto border-t border-indigo-200/10 bg-[#0b0a1a]/90 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-[10px] text-indigo-200/55 sm:px-6">
+          <div className="flex items-center gap-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#fcac20]" />
+            <span className="font-semibold tracking-wide text-indigo-100/80">
+              Kissa <span className="text-[#fcac20]">Ghar</span> Studio
+            </span>
+            <span className="font-mono text-indigo-200/40">v0.1.0</span>
+            {activeProject && (
+              <>
+                <span className="text-indigo-200/25">|</span>
+                <span>{activeProject.scenes.length} scenes</span>
+                <span className="text-indigo-200/25">•</span>
+                <span>{activeProject.assets.length} assets</span>
+              </>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="hidden items-center gap-1 sm:inline-flex">
+              <HardDrive className="h-3 w-3 text-indigo-200/45" />
+              <span className="font-mono">Local studio-data</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  prefs.validationStatus === "invalid"
+                    ? "bg-rose-500"
+                    : keyConnected
+                      ? "bg-emerald-400"
+                      : "bg-[#fcac20]"
+                }`}
+              />
+              <span>
+                {prefs.validationStatus === "invalid"
+                  ? "API key error"
+                  : keyConnected
+                    ? hasEnvKey && !prefs.apiKey
+                      ? "Connected (env)"
+                      : "Connected"
+                    : "No API key"}
+              </span>
+            </span>
+          </div>
+        </div>
+      </footer>
+
       {/* Drawers & Modals */}
       <SettingsDrawer
+        key={settingsOpen ? "settings-open" : "settings-closed"}
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         prefs={prefs}
@@ -495,6 +559,11 @@ export default function KissaGharStudio() {
       )}
 
       <ProjectModal
+        key={
+          projectModal.open
+            ? `project-${projectModal.mode}-${projectModal.mode === "edit" ? (activeProject?.id ?? "") : "new"}`
+            : "project-closed"
+        }
         open={projectModal.open}
         mode={projectModal.mode}
         initial={projectModal.mode === "edit" ? activeProject : undefined}

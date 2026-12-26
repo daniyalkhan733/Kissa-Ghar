@@ -1,20 +1,25 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-background: #09090b;
-  --color-foreground: #f4f4f5;
+  --color-background: #090814;
+  --color-foreground: #f4f5fc;
+  --color-brand-navy: #1c1848;
+  --color-brand-navy-deep: #100e28;
+  --color-brand-surface: #121026;
+  --color-brand-amber: #fcac20;
+  --color-brand-amber-soft: #fde047;
   --font-sans: var(--font-geist-sans), system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
 * {
-  border-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(199, 210, 254, 0.09);
 }
 
 html,
 body {
-  background-color: #09090b;
-  color: #f4f4f5;
+  background-color: #090814;
+  color: #f4f5fc;
 }
 
 /* Subtle studio scrollbars */
@@ -28,23 +33,86 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(199, 210, 254, 0.14);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(252, 172, 32, 0.35);
 }
 
 /* Clean custom range inputs */
 input[type="range"] {
-  accent-color: #f59e0b;
+  accent-color: #fcac20;
 }
 
+/* Main workspace backdrop aligned to Kissa Ghar navy + marigold palette */
 .studio-grid-bg {
+  background-color: #090814;
   background-image:
-    radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.07), transparent 45%),
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-  background-size: 100% 100%, 40px 40px, 40px 40px;
+    radial-gradient(ellipse 65% 42% at 50% -5%, rgba(252, 172, 32, 0.09), transparent 60%),
+    radial-gradient(ellipse 55% 40% at 15% 0%, rgba(45, 38, 120, 0.35), transparent 65%),
+    linear-gradient(to right, rgba(199, 210, 254, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(199, 210, 254, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+}
+
+/* Splash & loading screen backdrop */
+.kg-splash-bg {
+  background-color: #080712;
+  background-image:
+    radial-gradient(circle at 50% 42%, rgba(44, 37, 118, 0.45), transparent 52%),
+    radial-gradient(circle at 50% 38%, rgba(252, 172, 32, 0.08), transparent 40%),
+    linear-gradient(to right, rgba(199, 210, 254, 0.02) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(199, 210, 254, 0.02) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
+@keyframes kg-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes kg-aura {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes kg-progress {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.kg-float {
+  animation: kg-float 2.8s ease-in-out infinite;
+}
+
+.kg-aura-pulse {
+  animation: kg-aura 2.8s ease-in-out infinite;
+}
+
+.kg-progress-bar {
+  animation: kg-progress 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kg-float,
+  .kg-aura-pulse,
+  .kg-progress-bar {
+    animation: none;
+  }
 }

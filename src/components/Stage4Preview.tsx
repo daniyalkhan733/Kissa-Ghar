@@ -67,7 +67,6 @@ export function Stage4Preview({
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [activeMediaUrl, setActiveMediaUrl] = useState<string | undefined>();
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [zipLabel, setZipLabel] = useState("");
@@ -91,39 +90,49 @@ export function Stage4Preview({
 
   const totalDuration = getProjectDurationSec(project);
 
+  const activeTakeId = activeTake?.id;
+  const activeTakeHasBlob = Boolean(activeTake?.hasVideoBlob);
+  const [blobMediaEntry, setBlobMediaEntry] = useState<{ id: string; url: string } | undefined>(
+    undefined
+  );
+
   // Load current scene's blob URL cleanly
   useEffect(() => {
+    if (!activeTakeId || !activeTakeHasBlob) return;
     let mounted = true;
     let objUrl: string | undefined;
 
-    if (!activeTake) {
-      setActiveMediaUrl(undefined);
-      return;
-    }
-
-    if (activeTake.hasVideoBlob) {
-      getBlob(takeBlobKey(activeTake.id)).then((blob) => {
-        if (!mounted || !blob) return;
-        objUrl = URL.createObjectURL(blob);
-        setActiveMediaUrl(objUrl);
-      });
-    } else {
-      setActiveMediaUrl(activeTake.demoFrameUrl);
-    }
+    getBlob(takeBlobKey(activeTakeId)).then((blob) => {
+      if (!mounted || !blob) return;
+      objUrl = URL.createObjectURL(blob);
+      setBlobMediaEntry({ id: activeTakeId, url: objUrl });
+    });
 
     return () => {
       mounted = false;
       if (objUrl) URL.revokeObjectURL(objUrl);
     };
-  }, [activeTake?.id, activeTake?.hasVideoBlob, activeTake?.demoFrameUrl]);
+  }, [activeTakeId, activeTakeHasBlob]);
+
+  const activeMediaUrl = !activeTake
+    ? undefined
+    : activeTake.hasVideoBlob
+      ? blobMediaEntry?.id === activeTake.id
+        ? blobMediaEntry.url
+        : undefined
+      : activeTake.demoFrameUrl;
+
+  const activeSceneId = activeScene?.id;
+  const activeSceneMuted = activeScene?.nativeAudioMuted ?? false;
+  const activeSceneVolume = activeScene?.nativeAudioVolume ?? 1;
 
   // Apply native audio mute/volume to preview player
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || !activeScene) return;
-    v.muted = activeScene.nativeAudioMuted;
-    v.volume = Math.max(0, Math.min(1, activeScene.nativeAudioVolume ?? 1));
-  }, [activeScene?.nativeAudioMuted, activeScene?.nativeAudioVolume, activeMediaUrl]);
+    if (!v || !activeSceneId) return;
+    v.muted = activeSceneMuted;
+    v.volume = Math.max(0, Math.min(1, activeSceneVolume));
+  }, [activeSceneId, activeSceneMuted, activeSceneVolume, activeMediaUrl]);
 
   // Auto-advance timer for demo storyboard frames (or scenes without video blobs)
   useEffect(() => {

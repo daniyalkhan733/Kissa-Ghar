@@ -2,6 +2,10 @@ export function uid(prefix = "id"): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export function nowMs(): number {
+  return Date.now();
+}
+
 export function safeFilename(name: string): string {
   return (
     name
