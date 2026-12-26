@@ -1,4 +1,5 @@
 import type { AppErrorInfo } from "./errors";
+import { recordApiUsage, type ApiQuotaMeta } from "./usage";
 
 export interface ApiResult<T> {
   ok: boolean;
@@ -7,6 +8,7 @@ export interface ApiResult<T> {
   source?: "header" | "env" | "none";
   hasEnvKey?: boolean;
   message?: string;
+  quota?: ApiQuotaMeta;
   error?: AppErrorInfo;
 }
 
@@ -37,9 +39,11 @@ export async function apiFetch<T = unknown>(
 
     const json = (await res.json().catch(() => ({}))) as ApiResult<T>;
     if (!res.ok || json.ok === false) {
+      recordApiUsage(path, false, json.model, json.quota, res.status);
       return {
         ok: false,
         hasEnvKey: json.hasEnvKey,
+        quota: json.quota,
         error: json.error ?? {
           code: "UNKNOWN",
           title: `Request failed (${res.status})`,
@@ -49,6 +53,7 @@ export async function apiFetch<T = unknown>(
         },
       };
     }
+    recordApiUsage(path, true, json.model, json.quota, res.status);
     return json;
   } catch (err) {
     return {

@@ -76,7 +76,28 @@ export async function POST(req: NextRequest) {
     const deliveryStyle =
       styleHint?.trim() || "natural, warm, expressive storytelling";
 
+    const parseQuotaInfo = (err: unknown): {
+      isDaily: boolean;
+      retryAfterSec?: number;
+      quotaLimit?: number;
+    } => {
+      const raw = err instanceof Error ? err.message : String(err);
+      const isDaily = /PerDay|requests per day/i.test(raw);
+      const retryMatch = raw.match(/"retryDelay"\s*:\s*"(\d+)s"/i) || raw.match(/retry in\s+(\d+(?:\.\d+)?)s/i);
+      const retryAfterSec = retryMatch ? Math.ceil(Number(retryMatch[1])) : undefined;
+      const limitMatch = raw.match(/"quotaValue"\s*:\s*"(\d+)"/i);
+      const quotaLimit = limitMatch ? Number(limitMatch[1]) : undefined;
+      return { isDaily, retryAfterSec, quotaLimit };
+    };
+
     let lastErr: unknown;
+    const exhaustedModels: Array<{
+      model: string;
+      isDaily: boolean;
+      retryAfterSec?: number;
+      quotaLimit?: number;
+    }> = [];
+
     for (const model of TTS_MODELS) {
       try {
         const isV38 = model.includes("3.8");
@@ -116,6 +137,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           ok: true,
           model,
+          quota: exhaustedModels.length > 0 ? { exhaustedModels } : undefined,
           data: {
             base64: outBytes.toString("base64"),
             mimeType: outMime,
@@ -124,12 +146,44 @@ export async function POST(req: NextRequest) {
         });
       } catch (err) {
         lastErr = err;
+        const qi = parseQuotaInfo(err);
+        if (qi.isDaily || /429|RESOURCE_EXHAUSTED/i.test(String(err))) {
+          exhaustedModels.push({ model, ...qi });
+        }
         // Continue to next TTS fallback model
       }
     }
 
     const info = mapGeminiError(lastErr);
-    return NextResponse.json({ ok: false, error: info }, { status: info.httpStatus });
+    const allDaily =
+      exhaustedModels.length > 0 && exhaustedModels.every((m) => m.isDaily);
+    const maxRetrySec = exhaustedModels.reduce<number | undefined>(
+      (acc, m) =>
+        m.retryAfterSec ? (acc ? Math.min(acc, m.retryAfterSec) : m.retryAfterSec) : acc,
+      undefined
+    );
+
+    return NextResponse.json(
+      {
+        ok: false,
+        quota: {
+          isDaily: allDaily,
+          retryAfterSec: maxRetrySec,
+          exhaustedModels,
+        },
+        error: allDaily
+          ? {
+              ...info,
+              title: "Daily voiceover limit reached",
+              message: `Free Tier daily TTS quota (10/day per model) is exhausted across all 3 models.${
+                maxRetrySec ? ` Resets in ~${Math.ceil(maxRetrySec / 60)} min.` : ""
+              }`,
+              retryable: false,
+            }
+          : info,
+      },
+      { status: info.httpStatus }
+    );
   } catch (err) {
     const info = mapGeminiError(err);
     return NextResponse.json({ ok: false, error: info }, { status: info.httpStatus });

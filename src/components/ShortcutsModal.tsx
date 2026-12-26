@@ -16,6 +16,7 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ["Alt", "4"], label: "Go to Stage 4 — Preview & Export" },
   { keys: ["Alt", "N"], label: "Create New Project" },
   { keys: ["Alt", "L"], label: "Open Characters & Assets Library" },
+  { keys: ["Alt", "U"], label: "Open API Usage & Quota Meter" },
   { keys: ["Alt", ","], label: "Open Studio Settings" },
   { keys: ["?"], label: "Show / hide Keyboard Shortcuts" },
   { keys: ["Esc"], label: "Close open drawer or dialog" },

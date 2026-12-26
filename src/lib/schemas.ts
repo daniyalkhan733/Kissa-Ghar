@@ -107,6 +107,41 @@ export const GlobalCharacterSchema = z.object({
   updatedAt: z.number(),
 });
 
+export const WorldAssetKindSchema = z.enum(["location", "prop", "style"]);
+export type WorldAssetKind = z.infer<typeof WorldAssetKindSchema>;
+
+export interface WorldAsset {
+  id: string;
+  name: string;
+  kind: WorldAssetKind;
+  setting: string;
+  atmosphere: string;
+  lighting: string;
+  palette: string;
+  notes: string;
+  mimeType: string;
+  hasBlob: boolean;
+  previewUrl?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export const WorldAssetSchema = z.object({
+  id: z.string().min(1).max(120),
+  name: z.string().min(1).max(80),
+  kind: WorldAssetKindSchema.default("location"),
+  setting: z.string().max(400).default(""),
+  atmosphere: z.string().max(600).default(""),
+  lighting: z.string().max(400).default(""),
+  palette: z.string().max(400).default(""),
+  notes: z.string().max(800).default(""),
+  mimeType: z.string().default("image/svg+xml"),
+  hasBlob: z.boolean().default(false),
+  previewUrl: z.string().optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
 export const GenerationModeSchema = z.enum(["free", "omni"]);
 export type GenerationMode = z.infer<typeof GenerationModeSchema>;
 

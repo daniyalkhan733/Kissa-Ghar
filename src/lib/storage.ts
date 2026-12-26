@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { createDemoProject, DEFAULT_PREFERENCES } from "./constants";
-import type { GlobalCharacter, Project, StudioPreferences } from "./schemas";
+import type { GlobalCharacter, Project, StudioPreferences, WorldAsset } from "./schemas";
 
 interface KissaGharDB extends DBSchema {
   projects: {
@@ -458,4 +458,129 @@ export function parseImportedProjectJson(raw: string): Project {
     assets: candidate.assets ?? [],
     spendLedger: candidate.spendLedger ?? [],
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Global Reusable World Bible (Locations, Props & Style Refs)                */
+/* -------------------------------------------------------------------------- */
+
+const WORLD_FALLBACK_KEY = "kissa_ghar_world_v1";
+
+export function worldBlobKey(id: string) {
+  return `world:${id}`;
+}
+
+export function buildWorldAssetDescription(item: Pick<WorldAsset, "kind" | "setting" | "atmosphere" | "lighting" | "palette" | "notes">): string {
+  const parts = [
+    item.setting && `Setting: ${item.setting}`,
+    item.atmosphere && `Atmosphere: ${item.atmosphere}`,
+    item.lighting && `Lighting: ${item.lighting}`,
+    item.palette && `Palette: ${item.palette}`,
+    item.notes && `Notes: ${item.notes}`,
+  ].filter(Boolean);
+  return parts.join(" | ") || `Reusable ${item.kind} reference`;
+}
+
+export async function loadWorldAssets(): Promise<WorldAsset[]> {
+  try {
+    const res = await fetch("/api/storage/world", { cache: "no-store" });
+    if (res.ok) {
+      const json = (await res.json()) as { ok: boolean; items?: WorldAsset[] };
+      if (json.ok && Array.isArray(json.items)) {
+        try {
+          window.localStorage.setItem(WORLD_FALLBACK_KEY, JSON.stringify(json.items));
+        } catch {
+          // ignore
+        }
+        return json.items;
+      }
+    }
+  } catch {
+    // fall back to localStorage
+  }
+  try {
+    const raw = window.localStorage.getItem(WORLD_FALLBACK_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as WorldAsset[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveWorldAsset(item: WorldAsset): Promise<void> {
+  const stamped: WorldAsset = { ...item, updatedAt: Date.now() };
+  try {
+    const res = await fetch("/api/storage/world", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ item: stamped }),
+    });
+    if (res.ok) return;
+  } catch {
+    // fall back
+  }
+  try {
+    const list = await loadWorldAssets();
+    const idx = list.findIndex((i) => i.id === stamped.id);
+    if (idx >= 0) list[idx] = stamped;
+    else list.unshift(stamped);
+    window.localStorage.setItem(WORLD_FALLBACK_KEY, JSON.stringify(list));
+  } catch {
+    // ignore
+  }
+}
+
+export async function deleteWorldAsset(id: string): Promise<void> {
+  try {
+    await fetch(`/api/storage/world?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+  } catch {
+    // ignore
+  }
+  try {
+    const raw = window.localStorage.getItem(WORLD_FALLBACK_KEY);
+    if (raw) {
+      const list = (JSON.parse(raw) as WorldAsset[]).filter((i) => i.id !== id);
+      window.localStorage.setItem(WORLD_FALLBACK_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function buildWorldExportJson(items: WorldAsset[]): string {
+  return JSON.stringify(
+    {
+      schema: "kissa-ghar-world-v1",
+      exportedAt: new Date().toISOString(),
+      items,
+    },
+    null,
+    2
+  );
+}
+
+export function parseImportedWorldJson(raw: string): WorldAsset[] {
+  const parsed = JSON.parse(raw) as { items?: WorldAsset[] } | WorldAsset[];
+  const list = Array.isArray(parsed) ? parsed : parsed.items;
+  if (!Array.isArray(list)) {
+    throw new Error("Invalid World Bible JSON file.");
+  }
+  const now = Date.now();
+  return list
+    .filter((i) => i?.name)
+    .map((i) => ({
+      ...i,
+      id: `world-${Math.random().toString(36).slice(2, 9)}`,
+      kind: i.kind === "prop" || i.kind === "style" ? i.kind : "location",
+      setting: i.setting || "",
+      atmosphere: i.atmosphere || "",
+      lighting: i.lighting || "",
+      palette: i.palette || "",
+      notes: i.notes || "",
+      mimeType: i.mimeType || "image/svg+xml",
+      hasBlob: false,
+      createdAt: i.createdAt || now,
+      updatedAt: now,
+    }));
 }

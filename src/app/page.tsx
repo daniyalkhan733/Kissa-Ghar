@@ -10,6 +10,8 @@ import {
   Film,
   FolderKanban,
   FolderPlus,
+  Gauge,
+  Globe2,
   HardDrive,
   ImagePlus,
   Keyboard,
@@ -19,18 +21,19 @@ import {
   Settings,
   SlidersHorizontal,
   Sparkles,
+  Users,
   X,
 } from "lucide-react";
-import { AssetLibraryDrawer } from "@/components/AssetLibraryDrawer";
 import { BrandLogo, BrandSplash } from "@/components/BrandSplash";
 import { ProjectModal } from "@/components/ProjectModal";
 import { ProjectsHub } from "@/components/ProjectsHub";
-import { SettingsDrawer } from "@/components/SettingsDrawer";
 import { ShortcutsModal } from "@/components/ShortcutsModal";
+import { UsageMeterCard } from "@/components/UsageModal";
 import { Stage1Script } from "@/components/Stage1Script";
 import { Stage2Assets } from "@/components/Stage2Assets";
 import { Stage3Generate } from "@/components/Stage3Generate";
 import { Stage4Preview } from "@/components/Stage4Preview";
+import { StudioToolsPage, type StudioToolsTab } from "@/components/StudioToolsPage";
 import { useToast } from "@/components/ToastProvider";
 import {
   createDemoProject,
@@ -65,7 +68,7 @@ const STAGES: Array<{
   { id: "preview", step: "4", label: "Preview & Export", shortLabel: "Export", icon: Play },
 ];
 
-type WorkspaceView = "projects" | "studio";
+type WorkspaceView = "projects" | "studio" | "tools";
 
 export default function KissaGharStudio() {
   const { pushToast } = useToast();
@@ -80,11 +83,10 @@ export default function KissaGharStudio() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>("");
   const [view, setView] = useState<WorkspaceView>("studio");
+  const [toolsTab, setToolsTab] = useState<StudioToolsTab>("assets");
   const [stage, setStage] = useState<StudioStage>("script");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [assetDrawerOpen, setAssetDrawerOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [projectModal, setProjectModal] = useState<{
     open: boolean;
@@ -204,7 +206,13 @@ export default function KissaGharStudio() {
     [activeProjectId]
   );
 
-  // Desktop keyboard shortcuts (Alt+1..4, Alt+P, Alt+L, Alt+N, Alt+,, ?, Esc)
+  const openTools = (nextTab: StudioToolsTab) => {
+    setToolsTab(nextTab);
+    setView("tools");
+    setSidebarOpen(false);
+  };
+
+  // Desktop keyboard shortcuts (Alt+1..4, Alt+P, Alt+L, Alt+N, Alt+U, Alt+,, ?, Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -217,8 +225,6 @@ export default function KissaGharStudio() {
 
       if (e.key === "Escape") {
         setShortcutsOpen(false);
-        setSettingsOpen(false);
-        setAssetDrawerOpen(false);
         setProjectModal((prev) => ({ ...prev, open: false }));
         setSidebarOpen(false);
         return;
@@ -256,18 +262,24 @@ export default function KissaGharStudio() {
         } else if (lower === "n") {
           e.preventDefault();
           setProjectModal({ open: true, mode: "create" });
-        } else if (lower === "l" && activeProjectId) {
+        } else if (lower === "l") {
           e.preventDefault();
-          setAssetDrawerOpen(true);
+          setToolsTab("assets");
+          setView("tools");
+        } else if (lower === "u") {
+          e.preventDefault();
+          setToolsTab("usage");
+          setView("tools");
         } else if (e.key === ",") {
           e.preventDefault();
-          setSettingsOpen(true);
+          setToolsTab("settings");
+          setView("tools");
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeProjectId]);
+  }, []);
 
   const handleOpenProject = (projectId: string) => {
     setActiveProjectId(projectId);
@@ -564,38 +576,73 @@ export default function KissaGharStudio() {
           </nav>
         </div>
 
-        {/* Library & App Tools */}
+        {/* Studio Tools (Full Pages) */}
         <div className="space-y-1.5">
           <p className="px-2.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-indigo-200/40">
             Studio Tools
           </p>
           <div className="space-y-0.5">
-            {activeProject && (
-              <button
-                onClick={() => {
-                  setAssetDrawerOpen(true);
-                  setSidebarOpen(false);
-                }}
-                className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs text-indigo-100/80 transition hover:bg-white/[0.05] hover:text-white"
-              >
-                <span className="flex items-center gap-2.5">
-                  <ImagePlus className="h-4 w-4 text-[#fcac20]" />
-                  Assets & Vault
-                </span>
+            <button
+              onClick={() => openTools("assets")}
+              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs transition ${
+                view === "tools" && toolsTab === "assets"
+                  ? "bg-[#fcac20]/15 font-semibold text-[#fcac20] ring-1 ring-[#fcac20]/30"
+                  : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <ImagePlus className="h-4 w-4 text-[#fcac20]" />
+                Project Assets
+              </span>
+              {activeProject && (
                 <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] text-indigo-200/70">
                   {assetCount}
                 </span>
-              </button>
-            )}
+              )}
+            </button>
             <button
-              onClick={() => {
-                setSettingsOpen(true);
-                setSidebarOpen(false);
-              }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs text-indigo-100/80 transition hover:bg-white/[0.05] hover:text-white"
+              onClick={() => openTools("characters")}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${
+                view === "tools" && toolsTab === "characters"
+                  ? "bg-[#fcac20]/15 font-semibold text-[#fcac20] ring-1 ring-[#fcac20]/30"
+                  : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
+              }`}
+            >
+              <Users className="h-4 w-4 text-emerald-400" />
+              Character Vault
+            </button>
+            <button
+              onClick={() => openTools("world")}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${
+                view === "tools" && toolsTab === "world"
+                  ? "bg-[#fcac20]/15 font-semibold text-[#fcac20] ring-1 ring-[#fcac20]/30"
+                  : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
+              }`}
+            >
+              <Globe2 className="h-4 w-4 text-sky-400" />
+              World Bible
+            </button>
+            <button
+              onClick={() => openTools("settings")}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${
+                view === "tools" && toolsTab === "settings"
+                  ? "bg-[#fcac20]/15 font-semibold text-[#fcac20] ring-1 ring-[#fcac20]/30"
+                  : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
+              }`}
             >
               <Settings className="h-4 w-4 text-indigo-200/65" />
-              Settings
+              Models & Settings
+            </button>
+            <button
+              onClick={() => openTools("usage")}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${
+                view === "tools" && toolsTab === "usage"
+                  ? "bg-[#fcac20]/15 font-semibold text-[#fcac20] ring-1 ring-[#fcac20]/30"
+                  : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
+              }`}
+            >
+              <Gauge className="h-4 w-4 text-indigo-200/65" />
+              Usage & Quotas
             </button>
             <button
               onClick={() => {
@@ -616,8 +663,10 @@ export default function KissaGharStudio() {
         </div>
       </div>
 
-      {/* Bottom: Easy/Pro Switch + Engine Status */}
-      <div className="space-y-3 border-t border-indigo-200/10 p-4">
+      {/* Bottom: Usage Meter + Easy/Pro Switch + Engine Status */}
+      <div className="space-y-2.5 border-t border-indigo-200/10 p-4">
+        <UsageMeterCard onClick={() => openTools("usage")} />
+
         {/* Easy vs Pro Mode */}
         <div className="flex rounded-xl border border-indigo-200/10 bg-[#121028] p-1">
           {(["easy", "pro"] as const).map((modeVal) => {
@@ -640,10 +689,7 @@ export default function KissaGharStudio() {
 
         {/* Engine & API Summary */}
         <button
-          onClick={() => {
-            setSettingsOpen(true);
-            setSidebarOpen(false);
-          }}
+          onClick={() => openTools("settings")}
           className="flex w-full items-center justify-between rounded-xl border border-indigo-200/10 bg-[#110f26] px-3 py-2.5 text-left transition hover:border-[#fcac20]/40"
         >
           <div className="min-w-0">
@@ -734,6 +780,15 @@ export default function KissaGharStudio() {
                     Projects Hub
                   </h2>
                 </div>
+              ) : view === "tools" ? (
+                <div className="flex min-w-0 items-center gap-2">
+                  <h2 className="truncate text-sm font-bold text-white sm:text-base">
+                    Studio Tools
+                  </h2>
+                  <span className="hidden rounded-md border border-[#fcac20]/30 bg-[#fcac20]/10 px-1.5 py-0.5 text-[10px] font-medium capitalize text-[#fcac20] sm:inline-flex">
+                    {toolsTab}
+                  </span>
+                </div>
               ) : activeProject ? (
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <h2 className="truncate text-sm font-bold text-white sm:text-base">
@@ -794,6 +849,16 @@ export default function KissaGharStudio() {
                   <FolderPlus className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">New Project</span>
                 </button>
+              ) : view === "tools" ? (
+                activeProject && (
+                  <button
+                    onClick={() => setView("studio")}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200/15 bg-white/[0.05] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Back to Studio</span>
+                  </button>
+                )
               ) : (
                 nextStage && (
                   <button
@@ -830,6 +895,18 @@ export default function KissaGharStudio() {
               />
             )}
 
+            {hydrated && view === "tools" && (
+              <StudioToolsPage
+                tab={toolsTab}
+                onChangeTab={setToolsTab}
+                project={activeProject}
+                prefs={prefs}
+                hasEnvKey={hasEnvKey}
+                onChangePrefs={handleUpdatePrefs}
+                onUpdateProject={handleUpdateProject}
+              />
+            )}
+
             {hydrated && view === "studio" && activeProject && (
               <>
                 {stage === "script" && (
@@ -847,7 +924,7 @@ export default function KissaGharStudio() {
                     project={activeProject}
                     prefs={prefs}
                     onUpdateProject={handleUpdateProject}
-                    onOpenAssetLibrary={() => setAssetDrawerOpen(true)}
+                    onOpenAssetLibrary={() => openTools("assets")}
                     onNextStage={() => setStage("generate")}
                   />
                 )}
@@ -961,27 +1038,7 @@ export default function KissaGharStudio() {
         </footer>
       </div>
 
-      {/* Drawers & Modals (Unique Keys) */}
-      <SettingsDrawer
-        key={settingsOpen ? "settings-open" : "settings-closed"}
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        prefs={prefs}
-        onChangePrefs={handleUpdatePrefs}
-        hasEnvKey={hasEnvKey}
-      />
-
-      {activeProject && (
-        <AssetLibraryDrawer
-          key="asset-drawer"
-          open={assetDrawerOpen}
-          onClose={() => setAssetDrawerOpen(false)}
-          project={activeProject}
-          prefs={prefs}
-          onUpdateProject={handleUpdateProject}
-        />
-      )}
-
+      {/* Modals (Unique Keys) */}
       <ProjectModal
         key={
           projectModal.open

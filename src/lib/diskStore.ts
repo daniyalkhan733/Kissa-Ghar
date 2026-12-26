@@ -5,6 +5,7 @@ export const STUDIO_DATA_DIR = path.join(process.cwd(), "studio-data");
 export const PROJECTS_DIR = path.join(STUDIO_DATA_DIR, "projects");
 export const VAULT_DIR = path.join(STUDIO_DATA_DIR, "vault");
 export const VAULT_FILE = path.join(VAULT_DIR, "characters.json");
+export const WORLD_FILE = path.join(VAULT_DIR, "world.json");
 export const MEDIA_DIR = path.join(STUDIO_DATA_DIR, "media");
 
 export function sanitizeId(raw: string): string {
@@ -17,6 +18,7 @@ export async function ensureStudioDirs() {
   await Promise.all([
     fs.mkdir(PROJECTS_DIR, { recursive: true }),
     fs.mkdir(path.join(VAULT_DIR, "images"), { recursive: true }),
+    fs.mkdir(path.join(VAULT_DIR, "world"), { recursive: true }),
     fs.mkdir(path.join(MEDIA_DIR, "assets"), { recursive: true }),
     fs.mkdir(path.join(MEDIA_DIR, "takes"), { recursive: true }),
     fs.mkdir(path.join(MEDIA_DIR, "audio"), { recursive: true }),
@@ -67,6 +69,8 @@ export function resolveMediaLocation(key: string): { dir: string; baseName: stri
       return { dir: path.join(MEDIA_DIR, "takes"), baseName: id };
     case "vault":
       return { dir: path.join(VAULT_DIR, "images"), baseName: id };
+    case "world":
+      return { dir: path.join(VAULT_DIR, "world"), baseName: id };
     case "vo":
       return { dir: path.join(MEDIA_DIR, "audio"), baseName: `vo-${id}` };
     case "bgm":

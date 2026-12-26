@@ -292,33 +292,62 @@ export function Stage3Generate({
         !uploadedImageUrl && project.styleBible.preset === "office-sitcom";
 
       // 2. Synthesize AI Voiceover narration via Gemini TTS ($0 Free Tier)
+      // Automatically retries on 429 rate limits (free tier allows ~3 TTS req/min)
       let voiceoverBlob: Blob | undefined;
       let usedVoiceName: string | undefined;
+      let ttsWarning: string | undefined;
       if ((prefs.enableFreeVoiceover ?? true) && scene.voiceover.trim()) {
-        try {
-          const speakerVoice =
-            scene.voiceName || resolveSpeakerVoice(scene.speaker, prefs.ttsVoice || "Kore");
-          const speakerHint = scene.speaker
-            ? `${scene.speaker} character voice, ${project.styleBible.tone}`
-            : project.styleBible.tone;
-          const ttsRes = await apiFetch<{
-            base64: string;
-            mimeType: string;
-            voiceName: string;
-          }>("/api/audio/tts", {
-            apiKey: prefs.apiKey,
-            body: {
-              text: scene.voiceover.trim(),
-              voiceName: speakerVoice,
-              styleHint: speakerHint,
-            },
-          });
-          if (ttsRes.ok && ttsRes.data?.base64) {
-            voiceoverBlob = base64ToBlob(ttsRes.data.base64, ttsRes.data.mimeType || "audio/wav");
-            usedVoiceName = ttsRes.data.voiceName;
+        const speakerVoice =
+          scene.voiceName || resolveSpeakerVoice(scene.speaker, prefs.ttsVoice || "Kore");
+        const speakerHint = scene.speaker
+          ? `${scene.speaker} character voice, ${project.styleBible.tone}`
+          : project.styleBible.tone;
+
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const ttsRes = await apiFetch<{
+              base64: string;
+              mimeType: string;
+              voiceName: string;
+            }>("/api/audio/tts", {
+              apiKey: prefs.apiKey,
+              body: {
+                text: scene.voiceover.trim(),
+                voiceName: speakerVoice,
+                styleHint: speakerHint,
+              },
+            });
+            if (ttsRes.ok && ttsRes.data?.base64) {
+              voiceoverBlob = base64ToBlob(ttsRes.data.base64, ttsRes.data.mimeType || "audio/wav");
+              usedVoiceName = ttsRes.data.voiceName;
+              ttsWarning = undefined;
+              break;
+            }
+            const errCode = ttsRes.error?.code;
+            const errMsg = ttsRes.error?.message || "TTS unavailable";
+            // Fail fast on DAILY quota exhaustion — don't waste 42s retrying!
+            if (ttsRes.quota?.isDaily || /per day|daily/i.test(errMsg)) {
+              ttsWarning = errMsg;
+              break;
+            }
+            const isRateLimited =
+              errCode === "RATE_LIMIT" || /429|rate|quota|exhaust/i.test(errMsg);
+            if (isRateLimited && attempt < 2) {
+              const waitMs = 21000;
+              pushToast({
+                kind: "info",
+                title: `Scene ${scene.order + 1}: voiceover cooling down`,
+                message: `Free TTS per-minute limit hit — waiting ${waitMs / 1000}s before retry ${attempt + 2}/3...`,
+              });
+              await new Promise((r) => setTimeout(r, waitMs));
+              continue;
+            }
+            ttsWarning = errMsg;
+            break;
+          } catch (ttsErr) {
+            ttsWarning = ttsErr instanceof Error ? ttsErr.message : "TTS request failed";
+            break;
           }
-        } catch {
-          // Continue gracefully with ambient audio bed if TTS rate-limits or fails
         }
       }
 
@@ -469,13 +498,21 @@ export function Stage3Generate({
       const audioNote = usedVoiceName
         ? `VO (${usedVoiceName}) + ambient`
         : rendered.hasAudio
-          ? "ambient SFX"
+          ? "music only (no VO)"
           : "silent";
-      pushToast({
-        kind: "success",
-        title: `Scene ${scene.order + 1} v${version} rendered ($0.00)`,
-        message: `${motion.camera} • ${motion.particles} • ${audioNote}`,
-      });
+      if (ttsWarning) {
+        pushToast({
+          kind: "info",
+          title: `Scene ${scene.order + 1} v${version}: music only (no VO)`,
+          message: `Voiceover skipped: ${ttsWarning}. Wait ~1 min and click Generate again for voice.`,
+        });
+      } else {
+        pushToast({
+          kind: "success",
+          title: `Scene ${scene.order + 1} v${version} rendered ($0.00)`,
+          message: `${motion.camera} • ${motion.particles} • ${audioNote}`,
+        });
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Free-tier render failed.";
       onUpdateProject((prev) => ({
@@ -792,7 +829,10 @@ export function Stage3Generate({
     setQueuePaused(false);
     pausedRef.current = false;
 
-    const concurrency = prefs.concurrency || 1;
+    // Free-tier Gemini TTS allows ~3 req/min, so pace batch runs sequentially when VO is enabled
+    const useTtsPacing =
+      mode === "free" && (prefs.enableFreeVoiceover ?? true) && missingScenes.length > 1;
+    const concurrency = useTtsPacing ? 1 : prefs.concurrency || 1;
     let cursor = 0;
 
     const worker = async () => {
@@ -803,6 +843,9 @@ export function Stage3Generate({
         const idx = cursor++;
         if (idx >= missingScenes.length) break;
         await runSceneGeneration(missingScenes[idx]);
+        if (useTtsPacing && idx < missingScenes.length - 1 && missingScenes[idx + 1]?.voiceover.trim()) {
+          await new Promise((r) => setTimeout(r, 20000));
+        }
       }
     };
 
@@ -1076,9 +1119,9 @@ export function Stage3Generate({
                                   : take.status === "failed"
                                     ? "Generation failed"
                                     : take.model.includes("Sitcom Rig")
-                                      ? `Sitcom Rig 2D • Lip-Sync${take.voiceName ? ` • 🔊 ${take.voiceName}` : ""}`
-                                      : take.freeSceneSvg
-                                        ? `Free SVG • ${take.freeMotion?.camera || "motion"}${take.hasAudio ? (take.voiceName ? ` • 🔊 ${take.voiceName}` : " • 🔊 ambient") : ""}`
+                                      ? `Sitcom Rig 2D • Lip-Sync${take.voiceName ? ` • 🔊 ${take.voiceName}` : " • ⚠️ No VO"}`
+                                      : take.freeSceneSvg || take.hasAudio
+                                        ? `${take.freeSceneSvg ? `Free SVG • ${take.freeMotion?.camera || "motion"}` : "Animated still"}${take.hasAudio ? (take.voiceName ? ` • 🔊 ${take.voiceName}` : " • ⚠️ Music only (no VO)") : ""}`
                                         : take.interactionId
                                         ? "Multi-turn ready"
                                         : "Demo / local preview"}
