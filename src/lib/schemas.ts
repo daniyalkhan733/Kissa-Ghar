@@ -259,6 +259,7 @@ export interface StudioPreferences {
   ttsVoice: string;
   enableAmbientAudio: boolean;
   enableFreeVoiceover: boolean;
+  uiMode?: "easy" | "pro";
   activeProjectId?: string;
   lastValidatedAt?: number;
   validationStatus?: "idle" | "valid" | "invalid" | "env";

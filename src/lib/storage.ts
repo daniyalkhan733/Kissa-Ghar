@@ -26,6 +26,25 @@ interface KissaGharDB extends DBSchema {
 const DB_NAME = "kissa-ghar-studio";
 const DB_VERSION = 2;
 const PREFS_KEY = "kissa_ghar_prefs_v1";
+const DEMO_SEEDED_KEY = "kissa_ghar_demo_seeded_v1";
+
+function hasSeededDemo(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(DEMO_SEEDED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markDemoSeeded(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DEMO_SEEDED_KEY, "1");
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 let dbPromise: Promise<IDBPDatabase<KissaGharDB>> | null = null;
 let diskAvailable: boolean | null = null;
@@ -180,12 +199,17 @@ export async function loadAllProjects(): Promise<Project[]> {
         }
 
         if (diskProjects.length === 0) {
-          const demo = createDemoProject();
-          await syncProjectToDisk(demo);
-          await db.put("projects", demo);
-          return [demo];
+          if (!hasSeededDemo()) {
+            const demo = createDemoProject();
+            markDemoSeeded();
+            await syncProjectToDisk(demo);
+            await db.put("projects", demo);
+            return [demo];
+          }
+          return [];
         }
 
+        markDemoSeeded();
         diskProjects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         if (migrated) {
           for (const p of diskProjects) await db.put("projects", p);
@@ -201,10 +225,15 @@ export async function loadAllProjects(): Promise<Project[]> {
   diskAvailable = false;
   idbList.sort((a, b) => b.updatedAt - a.updatedAt);
   if (idbList.length === 0) {
-    const demo = createDemoProject();
-    await db.put("projects", demo);
-    return [demo];
+    if (!hasSeededDemo()) {
+      const demo = createDemoProject();
+      markDemoSeeded();
+      await db.put("projects", demo);
+      return [demo];
+    }
+    return [];
   }
+  markDemoSeeded();
   return idbList;
 }
 
@@ -238,6 +267,7 @@ export async function deleteProject(projectId: string): Promise<void> {
     await tx.done;
   }
   await db.delete("projects", projectId);
+  markDemoSeeded();
 
   if (diskAvailable !== false) {
     await fetch(`/api/storage/projects?id=${encodeURIComponent(projectId)}`, {

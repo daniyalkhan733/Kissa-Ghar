@@ -112,16 +112,20 @@ Rules:
                   audioPrompt: { type: Type.STRING },
                   voiceover: { type: Type.STRING },
                   speaker: { type: Type.STRING },
-                  topBanner: { type: Type.STRING },
-                  hudCard: {
-                    type: Type.OBJECT,
-                    required: ["title", "metric"],
-                    properties: {
-                      title: { type: Type.STRING },
-                      metric: { type: Type.STRING },
-                      badge: { type: Type.STRING },
-                    },
-                  },
+                  ...(sitcomMode
+                    ? {
+                        topBanner: { type: Type.STRING },
+                        hudCard: {
+                          type: Type.OBJECT,
+                          required: ["title", "metric"],
+                          properties: {
+                            title: { type: Type.STRING },
+                            metric: { type: Type.STRING },
+                            badge: { type: Type.STRING },
+                          },
+                        },
+                      }
+                    : {}),
                   suggestedCharacters: {
                     type: Type.ARRAY,
                     items: { type: Type.STRING },
@@ -155,12 +159,13 @@ Rules:
       );
     }
 
-    // Clamp durations safely into 3..15
+    // Clamp durations safely into 3..15 and strip sitcom-only overlays when not in sitcomMode
     const normalized = {
       ...validated.data,
       scenes: validated.data.scenes.map((s) => ({
         ...s,
         durationSec: Math.min(15, Math.max(3, Math.round(s.durationSec))),
+        ...(sitcomMode ? {} : { topBanner: undefined, hudCard: undefined }),
       })),
     };
 

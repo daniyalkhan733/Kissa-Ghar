@@ -63,6 +63,7 @@ export const DEFAULT_PREFERENCES: StudioPreferences = {
   ttsVoice: "Kore",
   enableAmbientAudio: true,
   enableFreeVoiceover: true,
+  uiMode: "easy",
   validationStatus: "idle",
 };
 

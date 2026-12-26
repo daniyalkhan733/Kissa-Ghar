@@ -336,7 +336,7 @@ export function Stage1Script({
               title="Generate Hinglish multi-speaker Indian office comedy Shorts with top pill banners & HUD gag cards"
             >
               <span>{sitcomMode ? "✓" : "+"}</span>
-              Lalaji Sitcom (Hinglish)
+              Office Sitcom Mode (Hinglish)
             </button>
 
             <label className="flex items-center gap-2 rounded-lg border border-white/10 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-300">
@@ -636,7 +636,11 @@ export function Stage1Script({
                         <span className="text-[11px] font-medium text-zinc-400">Speaker (Optional)</span>
                         <input
                           type="text"
-                          list="kissa-speakers"
+                          list={
+                            project.styleBible.preset === "office-sitcom"
+                              ? "kissa-speakers"
+                              : undefined
+                          }
                           value={scene.speaker || ""}
                           onChange={(e) =>
                             updateScene(scene.id, {
@@ -646,8 +650,12 @@ export function Stage1Script({
                                 : undefined,
                             })
                           }
-                          placeholder="e.g., Lalaji (Boss)"
-                          className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500/60 focus:outline-none"
+                          placeholder={
+                            project.styleBible.preset === "office-sitcom"
+                              ? "e.g., Lalaji (Boss)"
+                              : "e.g., Narrator, Lead Character"
+                          }
+                          className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500/60 focus:outline-none"
                         />
                         <datalist id="kissa-speakers">
                           {Object.keys(SITCOM_SPEAKER_VOICES).map((sp) => (

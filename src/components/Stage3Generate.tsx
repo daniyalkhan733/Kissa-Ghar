@@ -287,10 +287,9 @@ export function Stage3Generate({
         if (b) uploadedImageUrl = URL.createObjectURL(b);
       }
 
-      // Check whether to use the real-time 2D Animated Sitcom Rig Engine!
+      // Only use the 2D Office Sitcom Rig Engine when the project style is explicitly "office-sitcom"
       const useSitcomRig =
-        !uploadedImageUrl &&
-        (project.styleBible.preset === "office-sitcom" || Boolean(scene.speaker?.trim()));
+        !uploadedImageUrl && project.styleBible.preset === "office-sitcom";
 
       // 2. Synthesize AI Voiceover narration via Gemini TTS ($0 Free Tier)
       let voiceoverBlob: Blob | undefined;

@@ -142,16 +142,18 @@ export function AssetLibraryDrawer({
   const [description, setDescription] = useState("");
   const [generating, setGenerating] = useState(false);
 
+  const isSitcomProject = project.styleBible.preset === "office-sitcom";
+
   // Global Character Vault State
   const [vaultChars, setVaultChars] = useState<GlobalCharacter[]>([]);
   const [vaultName, setVaultName] = useState("");
-  const [vaultRole, setVaultRole] = useState("Protagonist");
+  const [vaultRole, setVaultRole] = useState("Lead Character");
   const [vaultAppearance, setVaultAppearance] = useState("");
   const [vaultOutfit, setVaultOutfit] = useState("");
   const [vaultPersonality, setVaultPersonality] = useState("");
   const [vaultCatchphrases, setVaultCatchphrases] = useState("");
   const [vaultVoice, setVaultVoice] = useState("Kore");
-  const [vaultRig, setVaultRig] = useState<SitcomRigId | "">("lalaji");
+  const [vaultRig, setVaultRig] = useState<SitcomRigId | "">("");
   const [vaultSaving, setVaultSaving] = useState(false);
   const vaultFileRef = useRef<HTMLInputElement>(null);
   const vaultImportRef = useRef<HTMLInputElement>(null);
@@ -511,29 +513,58 @@ export function AssetLibraryDrawer({
           {tab === "project" ? (
             <>
               <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/70 p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  Add or Generate Project Reference
-                </h3>
-                <div className="grid grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Name (e.g., Lalaji)"
-                    className="col-span-2 rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none"
-                  />
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as AssetCategory)}
-                    className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-2 text-xs text-zinc-100 focus:border-amber-500/60 focus:outline-none"
-                  >
-                    <option value="character">Character</option>
-                    <option value="location">Location</option>
-                    <option value="prop">Prop</option>
-                    <option value="style">Style Ref</option>
-                    <option value="frame">Keyframe</option>
-                  </select>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+                    Add Reference Asset
+                  </h3>
+                  <span className="text-[10px] text-zinc-500">
+                    Characters • Locations • Props • Style
+                  </span>
                 </div>
+
+                {/* Visible Category Picker Pills */}
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { id: "character", label: "Character" },
+                      { id: "location", label: "Location" },
+                      { id: "prop", label: "Prop" },
+                      { id: "style", label: "Style Ref" },
+                      { id: "frame", label: "Keyframe" },
+                    ] as Array<{ id: AssetCategory; label: string }>
+                  ).map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setCategory(cat.id)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                        category === cat.id
+                          ? "border-[#fcac20]/60 bg-[#fcac20]/15 text-[#fcac20]"
+                          : "border-white/10 bg-zinc-900 text-zinc-400 hover:border-white/25 hover:text-zinc-200"
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={
+                    category === "location"
+                      ? "Location name (e.g., Old Lantern Alley, Monsoon Rooftop)"
+                      : category === "prop"
+                        ? "Prop name (e.g., Golden Clay Lamp, Brass Key)"
+                        : category === "style"
+                          ? "Style ref name (e.g., Warm Watercolor Dusk)"
+                          : category === "frame"
+                            ? "Keyframe name (e.g., Opening Establishing Shot)"
+                            : "Character name (e.g., Noor, Meera, Baba Rehmat)"
+                  }
+                  className="w-full rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/60 focus:outline-none"
+                />
                 <textarea
                   rows={2}
                   value={description}
@@ -612,6 +643,20 @@ export function AssetLibraryDrawer({
             </>
           ) : (
             <>
+              {/* Hint linking to Locations / Props / Style Refs */}
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200/10 bg-[#141130]/80 px-3.5 py-2.5 text-[11px] text-indigo-200/75">
+                <span>
+                  Need to add a <strong className="text-white">Location, Prop, or Style Ref</strong>?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTab("project")}
+                  className="shrink-0 font-semibold text-[#fcac20] hover:underline"
+                >
+                  Open Project Assets →
+                </button>
+              </div>
+
               {/* Create Detailed Global Character */}
               <div className="space-y-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-4">
                 <div className="flex items-center justify-between">
@@ -657,15 +702,15 @@ export function AssetLibraryDrawer({
                     type="text"
                     value={vaultName}
                     onChange={(e) => setVaultName(e.target.value)}
-                    placeholder="Name (e.g., Lalaji Boss)"
-                    className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500/60 focus:outline-none"
+                    placeholder="Name (e.g., Noor, Meera, Arjun)"
+                    className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500/60 focus:outline-none"
                   />
                   <input
                     type="text"
                     value={vaultRole}
                     onChange={(e) => setVaultRole(e.target.value)}
-                    placeholder="Role (e.g., Toxic Boss)"
-                    className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500/60 focus:outline-none"
+                    placeholder="Role (e.g., Lead, Mentor, Sidekick)"
+                    className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500/60 focus:outline-none"
                   />
                 </div>
 
@@ -673,32 +718,32 @@ export function AssetLibraryDrawer({
                   rows={2}
                   value={vaultAppearance}
                   onChange={(e) => setVaultAppearance(e.target.value)}
-                  placeholder="Appearance (face, hair, age, tilak, glasses, mustache, colors...)"
-                  className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500/60 focus:outline-none"
+                  placeholder="Appearance (face, hair, age, eyes, skin tone, colors...)"
+                  className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500/60 focus:outline-none"
                 />
                 <input
                   type="text"
                   value={vaultOutfit}
                   onChange={(e) => setVaultOutfit(e.target.value)}
-                  placeholder="Outfit & props (maroon blazer, beige kurta, gold chain, chai cup...)"
-                  className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500/60 focus:outline-none"
+                  placeholder="Outfit & props (traditional dress, shawl, lamp, satchel...)"
+                  className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500/60 focus:outline-none"
                 />
                 <input
                   type="text"
                   value={vaultPersonality}
                   onChange={(e) => setVaultPersonality(e.target.value)}
-                  placeholder="Personality / speaking vibe (smug, loud, sarcastic...)"
-                  className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500/60 focus:outline-none"
+                  placeholder="Personality / speaking vibe (gentle, curious, witty, bold...)"
+                  className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500/60 focus:outline-none"
                 />
                 <input
                   type="text"
                   value={vaultCatchphrases}
                   onChange={(e) => setVaultCatchphrases(e.target.value)}
-                  placeholder='Catchphrases ("We are a family", "Pehle Excel bhejo")'
-                  className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-emerald-500/60 focus:outline-none"
+                  placeholder="Catchphrase or signature line (optional)"
+                  className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500/60 focus:outline-none"
                 />
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className={`grid gap-2 ${isSitcomProject ? "grid-cols-2" : "grid-cols-1"}`}>
                   <select
                     value={vaultVoice}
                     onChange={(e) => setVaultVoice(e.target.value)}
@@ -710,18 +755,20 @@ export function AssetLibraryDrawer({
                       </option>
                     ))}
                   </select>
-                  <select
-                    value={vaultRig}
-                    onChange={(e) => setVaultRig(e.target.value as SitcomRigId | "")}
-                    className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
-                  >
-                    <option value="">No Sitcom Rig</option>
-                    <option value="lalaji">Rig: Lalaji Boss</option>
-                    <option value="doom">Rig: Mask Doom</option>
-                    <option value="fresher">Rig: Fresher</option>
-                    <option value="senior">Rig: Purana Khiladi</option>
-                    <option value="hr">Rig: HR / Admin</option>
-                  </select>
+                  {isSitcomProject && (
+                    <select
+                      value={vaultRig}
+                      onChange={(e) => setVaultRig(e.target.value as SitcomRigId | "")}
+                      className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
+                    >
+                      <option value="">No Sitcom Rig</option>
+                      <option value="lalaji">Rig: Lalaji Boss</option>
+                      <option value="doom">Rig: Mask Doom</option>
+                      <option value="fresher">Rig: Fresher</option>
+                      <option value="senior">Rig: Purana Khiladi</option>
+                      <option value="hr">Rig: HR / Admin</option>
+                    </select>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-2 pt-1">

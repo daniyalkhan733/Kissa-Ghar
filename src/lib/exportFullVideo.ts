@@ -559,7 +559,9 @@ export async function exportFullVideo(
             ctx.fillRect(0, 0, width, height);
             drawCover(ctx, video, video.videoWidth || width, video.videoHeight || height, width, height, alpha);
 
-            drawTopBannerAndHud(ctx, scene, width, height, project.aspectRatio);
+            if (project.styleBible.preset === "office-sitcom") {
+              drawTopBannerAndHud(ctx, scene, width, height, project.aspectRatio);
+            }
 
             if (includeCaptions && scene.voiceover.trim()) {
               drawCaption(
@@ -604,7 +606,9 @@ export async function exportFullVideo(
             ctx.fillStyle = "#09090b";
             ctx.fillRect(0, 0, width, height);
             drawCover(ctx, img, img.naturalWidth || width, img.naturalHeight || height, width, height, Math.min(fadeIn, fadeOut));
-            drawTopBannerAndHud(ctx, scene, width, height, project.aspectRatio);
+            if (project.styleBible.preset === "office-sitcom") {
+              drawTopBannerAndHud(ctx, scene, width, height, project.aspectRatio);
+            }
 
             if (includeCaptions && scene.voiceover.trim()) {
               drawCaption(

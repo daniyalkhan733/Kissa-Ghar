@@ -506,8 +506,8 @@ export function Stage4Preview({
               </p>
             )}
 
-            {/* Top comedic pill banner (Lalaji Sitcom Mode) */}
-            {activeScene?.topBanner && (
+            {/* Top comedic pill banner (Office Sitcom Mode only) */}
+            {project.styleBible.preset === "office-sitcom" && activeScene?.topBanner && (
               <div className="pointer-events-none absolute inset-x-4 top-10 flex justify-center">
                 <span className="rounded-full border-2 border-white/85 bg-emerald-600 px-3.5 py-1 text-[11px] font-extrabold tracking-wide text-white shadow-lg">
                   {activeScene.topBanner}
@@ -515,8 +515,8 @@ export function Stage4Preview({
               </div>
             )}
 
-            {/* Optional dark HUD gag card overlay */}
-            {activeScene?.hudCard?.title && (
+            {/* Optional dark HUD gag card overlay (Office Sitcom Mode only) */}
+            {project.styleBible.preset === "office-sitcom" && activeScene?.hudCard?.title && (
               <div className="pointer-events-none absolute inset-x-5 bottom-24 rounded-xl border border-sky-400/50 bg-[#141a24]/90 px-3 py-2 shadow-xl backdrop-blur">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[9px] font-bold uppercase text-sky-400">
