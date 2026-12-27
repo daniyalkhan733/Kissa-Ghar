@@ -227,7 +227,8 @@ export function recordApiUsage(
     endpointPath.includes("/api/critique") ||
     endpointPath.includes("/api/refine") ||
     endpointPath.includes("/api/video/free-scene") ||
-    endpointPath.includes("/api/assets/generate")
+    endpointPath.includes("/api/assets/generate") ||
+    endpointPath.includes("/api/assets/enhance")
   ) {
     if (ok) {
       snap.text.used += 1;
@@ -236,6 +237,7 @@ export function recordApiUsage(
       else if (endpointPath.includes("/api/assets/generate")) snap.breakdown.assets += 1;
       else if (endpointPath.includes("/api/refine")) snap.breakdown.refines += 1;
       else if (endpointPath.includes("/api/critique")) snap.breakdown.critiques += 1;
+      else if (endpointPath.includes("/api/assets/enhance")) snap.breakdown.refines += 1;
     } else if (httpStatus === 429 && quota?.isDaily) {
       snap.text.used = Math.max(snap.text.used, snap.text.limit);
       snap.text.exhaustedUntil = quota.retryAfterSec

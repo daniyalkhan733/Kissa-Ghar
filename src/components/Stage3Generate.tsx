@@ -291,12 +291,29 @@ export function Stage3Generate({
       const useSitcomRig =
         !uploadedImageUrl && project.styleBible.preset === "office-sitcom";
 
-      // 2. Synthesize AI Voiceover narration via Gemini TTS ($0 Free Tier)
-      // Automatically retries on 429 rate limits (free tier allows ~3 TTS req/min)
+      // 2. Load pre-generated per-scene VO if attached (0 API calls!),
+      // otherwise synthesize AI Voiceover narration via Gemini TTS ($0 Free Tier)
       let voiceoverBlob: Blob | undefined;
       let usedVoiceName: string | undefined;
       let ttsWarning: string | undefined;
-      if ((prefs.enableFreeVoiceover ?? true) && scene.voiceover.trim()) {
+      const hasMasterVoTrack = Boolean(project.voiceoverTrack?.hasBlob);
+
+      if (scene.voiceoverAudioKey) {
+        try {
+          const voRes = await fetch(
+            `/api/storage/media?key=${encodeURIComponent(scene.voiceoverAudioKey)}`,
+            { cache: "no-store" }
+          );
+          if (voRes.ok) {
+            voiceoverBlob = await voRes.blob();
+            usedVoiceName = scene.voiceName || prefs.ttsVoice || "Saved VO";
+          }
+        } catch {
+          // fall back to TTS / ambient
+        }
+      }
+
+      if (!voiceoverBlob && !hasMasterVoTrack && (prefs.enableFreeVoiceover ?? true) && scene.voiceover.trim()) {
         const speakerVoice =
           scene.voiceName || resolveSpeakerVoice(scene.speaker, prefs.ttsVoice || "Kore");
         const speakerHint = scene.speaker
@@ -407,7 +424,8 @@ export function Stage3Generate({
         return;
       }
 
-      // 3. Fallback Free Mode: Gemini Flash SVG art + Canvas camera motion
+      // 3. Fallback Free Mode: use smart motion when raster 3D frame is attached (zero API calls!),
+      // otherwise ask Gemini Flash to design SVG art + motion config
       let svg: string | undefined = opts.kind === "extend" ? opts.parentTake?.freeSceneSvg : undefined;
       let motion: FreeMotionConfig = opts.parentTake?.freeMotion ?? {
         camera: "zoom-in",
@@ -415,7 +433,39 @@ export function Stage3Generate({
         accentColor: "#f59e0b",
       };
 
-      if (!(kind === "extend" && svg)) {
+      if (uploadedImageUrl) {
+        const hint = `${scene.title} ${scene.visualDescription} ${scene.cameraPrompt} ${scene.audioPrompt}`.toLowerCase();
+        const camera: FreeMotionConfig["camera"] =
+          /pull[- ]?back|zoom[- ]?out/.test(hint)
+            ? "zoom-out"
+            : /pan[- ]?left/.test(hint)
+              ? "pan-left"
+              : /pan[- ]?right|rack[- ]?focus/.test(hint)
+                ? "pan-right"
+                : /tilt[- ]?up/.test(hint)
+                  ? "tilt-up"
+                  : /crane|drift/.test(hint)
+                    ? "drift"
+                    : "zoom-in";
+        const particles: FreeMotionConfig["particles"] =
+          /rain|baarish|wet|puddle|drenched/.test(hint)
+            ? "rain"
+            : /firefl|lantern|hope|siren|safe/.test(hint)
+              ? "fireflies"
+              : /ember|fire|flame|citadel/.test(hint)
+                ? "embers"
+                : "dust";
+        const accentColor =
+          particles === "rain"
+            ? "#60a5fa"
+            : particles === "fireflies"
+              ? "#fcac20"
+              : particles === "embers"
+                ? "#10b981"
+                : "#f59e0b";
+        svg = undefined;
+        motion = { camera, particles, accentColor };
+      } else if (!(kind === "extend" && svg)) {
         const res = await apiFetch<{
           svg: string;
           camera: FreeMotionConfig["camera"];
@@ -497,9 +547,11 @@ export function Stage3Generate({
 
       const audioNote = usedVoiceName
         ? `VO (${usedVoiceName}) + ambient`
-        : rendered.hasAudio
-          ? "music only (no VO)"
-          : "silent";
+        : hasMasterVoTrack
+          ? "master 60s VO track + ambient"
+          : rendered.hasAudio
+            ? "music only (no VO)"
+            : "silent";
       if (ttsWarning) {
         pushToast({
           kind: "info",
@@ -829,9 +881,14 @@ export function Stage3Generate({
     setQueuePaused(false);
     pausedRef.current = false;
 
-    // Free-tier Gemini TTS allows ~3 req/min, so pace batch runs sequentially when VO is enabled
+    // Free-tier Gemini TTS allows ~3 req/min, so pace batch runs sequentially only when live TTS will run
+    const needsLiveTts = missingScenes.some((s) => !s.voiceoverAudioKey && s.voiceover.trim());
     const useTtsPacing =
-      mode === "free" && (prefs.enableFreeVoiceover ?? true) && missingScenes.length > 1;
+      mode === "free" &&
+      !project.voiceoverTrack?.hasBlob &&
+      (prefs.enableFreeVoiceover ?? true) &&
+      needsLiveTts &&
+      missingScenes.length > 1;
     const concurrency = useTtsPacing ? 1 : prefs.concurrency || 1;
     let cursor = 0;
 
@@ -843,7 +900,7 @@ export function Stage3Generate({
         const idx = cursor++;
         if (idx >= missingScenes.length) break;
         await runSceneGeneration(missingScenes[idx]);
-        if (useTtsPacing && idx < missingScenes.length - 1 && missingScenes[idx + 1]?.voiceover.trim()) {
+        if (useTtsPacing && idx < missingScenes.length - 1 && !missingScenes[idx + 1]?.voiceoverAudioKey && missingScenes[idx + 1]?.voiceover.trim()) {
           await new Promise((r) => setTimeout(r, 20000));
         }
       }
@@ -1121,7 +1178,7 @@ export function Stage3Generate({
                                     : take.model.includes("Sitcom Rig")
                                       ? `Sitcom Rig 2D • Lip-Sync${take.voiceName ? ` • 🔊 ${take.voiceName}` : " • ⚠️ No VO"}`
                                       : take.freeSceneSvg || take.hasAudio
-                                        ? `${take.freeSceneSvg ? `Free SVG • ${take.freeMotion?.camera || "motion"}` : "Animated still"}${take.hasAudio ? (take.voiceName ? ` • 🔊 ${take.voiceName}` : " • ⚠️ Music only (no VO)") : ""}`
+                                        ? `${take.freeSceneSvg ? `Free SVG • ${take.freeMotion?.camera || "motion"}` : `3D Motion • ${take.freeMotion?.camera || "zoom-in"}`}${take.hasAudio ? (take.voiceName ? ` • 🔊 ${take.voiceName}` : project.voiceoverTrack?.hasBlob ? " • 🔊 Master VO" : " • ⚠️ Music only (no VO)") : ""}`
                                         : take.interactionId
                                         ? "Multi-turn ready"
                                         : "Demo / local preview"}

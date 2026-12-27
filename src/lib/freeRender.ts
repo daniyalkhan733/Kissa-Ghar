@@ -319,10 +319,12 @@ export async function renderFreeAnimatedClip(options: {
 
       switch (options.motion.camera) {
         case "zoom-in":
-          scale = 1.02 + ease * 0.16;
+          scale = 1.02 + ease * 0.24;
+          offsetY = -ease * height * 0.02;
           break;
         case "zoom-out":
-          scale = 1.2 - ease * 0.16;
+          scale = 1.26 - ease * 0.24;
+          offsetY = (1 - ease) * height * 0.02;
           break;
         case "pan-left":
           scale = 1.16;

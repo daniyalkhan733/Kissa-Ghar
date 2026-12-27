@@ -73,6 +73,8 @@ export function resolveMediaLocation(key: string): { dir: string; baseName: stri
       return { dir: path.join(VAULT_DIR, "world"), baseName: id };
     case "vo":
       return { dir: path.join(MEDIA_DIR, "audio"), baseName: `vo-${id}` };
+    case "scenevo":
+      return { dir: path.join(MEDIA_DIR, "audio"), baseName: id };
     case "bgm":
       return { dir: path.join(MEDIA_DIR, "audio"), baseName: `bgm-${id}` };
     default:

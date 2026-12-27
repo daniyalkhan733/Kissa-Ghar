@@ -206,6 +206,8 @@ export interface SceneItem {
   speaker?: string;
   /** Optional Gemini TTS voice override per scene (e.g. Charon, Puck, Aoede) */
   voiceName?: string;
+  /** Optional saved per-scene voiceover media key (e.g. `scenevo:last-door-hi-s1`) baked directly into renders */
+  voiceoverAudioKey?: string;
   /** Optional bright top pill banner overlay (e.g. "BIG EXCEL + SERIOUS FACE") */
   topBanner?: string;
   /** Optional dark slate UI/chart gag card overlay */
