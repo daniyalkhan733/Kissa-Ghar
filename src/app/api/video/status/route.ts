@@ -44,6 +44,21 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (includeVideo && status === "completed" && !videoBase64) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: {
+            code: "MODEL_ERROR",
+            title: "Video file not ready",
+            message: "Gemini finished this clip but its file could not be downloaded yet.",
+            retryable: true,
+          },
+        },
+        { status: 502 }
+      );
+    }
+
     return NextResponse.json({
       ok: true,
       data: {

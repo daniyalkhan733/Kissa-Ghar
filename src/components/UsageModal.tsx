@@ -1,12 +1,17 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Clock,
   ExternalLink,
   Gauge,
+  Loader2,
+  Radio,
+  RefreshCw,
   RotateCcw,
   Sparkles,
+  Unplug,
+  Upload,
   Volume2,
   X,
 } from "lucide-react";
@@ -15,11 +20,15 @@ import {
   createEmptyUsageSnapshot,
   formatCountdown,
   getNextPacificResetTimestamp,
+  getPacificDayKey,
   getTtsAggregate,
+  isSameModel,
   loadUsageSnapshot,
   resetUsageSnapshot,
   TTS_MODEL_IDS,
   USAGE_EVENT,
+  withGoogleCounts,
+  type GoogleUsageStatus,
   type UsageSnapshot,
 } from "@/lib/usage";
 
@@ -52,6 +61,204 @@ function useUsageTracker() {
   return state;
 }
 
+const GOOGLE_EVENT = "kissa-ghar-google-usage";
+const GOOGLE_POLL_MS = 180_000;
+
+async function callUsageApi(init?: RequestInit, query = ""): Promise<GoogleUsageStatus> {
+  let status: GoogleUsageStatus;
+  try {
+    const res = await fetch(`/api/usage${query}`, init);
+    status = (await res.json()) as GoogleUsageStatus;
+  } catch {
+    return { connected: false, error: "The app's server could not be reached." };
+  }
+  // The sidebar meter and the full page show the same numbers.
+  window.dispatchEvent(new CustomEvent(GOOGLE_EVENT, { detail: status }));
+  return status;
+}
+
+/** Google's own counts, refreshed every few minutes while the tab is visible. */
+function useGoogleUsage(): GoogleUsageStatus | null {
+  const [status, setStatus] = useState<GoogleUsageStatus | null>(null);
+  useEffect(() => {
+    const onStatus = (e: Event) => setStatus((e as CustomEvent<GoogleUsageStatus>).detail);
+    const load = () => {
+      if (!document.hidden) void callUsageApi();
+    };
+    window.addEventListener(GOOGLE_EVENT, onStatus);
+    const first = window.setTimeout(load, 0);
+    const interval = window.setInterval(load, GOOGLE_POLL_MS);
+    return () => {
+      window.removeEventListener(GOOGLE_EVENT, onStatus);
+      window.clearTimeout(first);
+      window.clearInterval(interval);
+    };
+  }, []);
+  return status;
+}
+
+/** The report, unless the Pacific day has changed since it was read. */
+function todaysReport(status: GoogleUsageStatus | null, tick: number) {
+  const report = status?.report;
+  if (!report || tick === 0) return undefined;
+  return getPacificDayKey(new Date(report.fetchedAt)) === getPacificDayKey(new Date(tick))
+    ? report
+    : undefined;
+}
+
+const smallButton =
+  "inline-flex items-center gap-1.5 rounded-lg border border-indigo-200/15 bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-indigo-100/80 transition hover:bg-white/10 disabled:opacity-50";
+
+const SETUP_STEPS: Array<{ text: string; link: string; href: string }> = [
+  {
+    text: "Pick the project your Gemini key belongs to, then press Enable on",
+    link: "Cloud Monitoring API",
+    href: "https://console.cloud.google.com/apis/library/monitoring.googleapis.com",
+  },
+  {
+    text: 'In the same project, create an account with only the "Monitoring Viewer" role in',
+    link: "Service Accounts",
+    href: "https://console.cloud.google.com/iam-admin/serviceaccounts",
+  },
+];
+
+function GoogleConnection({ status, live }: { status: GoogleUsageStatus | null; live: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const run = useCallback(async (init?: RequestInit, query?: string) => {
+    setBusy(true);
+    setProblem("");
+    const result = await callUsageApi(init, query);
+    if (!result.connected && result.error) setProblem(result.error);
+    setBusy(false);
+  }, []);
+
+  const handleFile = async (file: File | undefined) => {
+    if (!file) return;
+    await run({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: await file.text(),
+    });
+  };
+
+  const handleDisconnect = () => {
+    if (!window.confirm("Stop reading usage from Google and delete the saved key file from this computer?")) {
+      return;
+    }
+    void run({ method: "DELETE" });
+  };
+
+  const connected = Boolean(status?.connected);
+  const message = problem || (connected ? status?.error : "");
+
+  return (
+    <div
+      data-testid="google-usage"
+      className={`rounded-xl border p-4 ${
+        live ? "border-emerald-400/25 bg-emerald-400/[0.05]" : "border-indigo-200/10 bg-[#110f26]"
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p
+            className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+              live ? "text-emerald-300" : "text-white"
+            }`}
+          >
+            <Radio className="h-3.5 w-3.5" />
+            {live ? "Live from Google" : "Estimated: counted in this browser"}
+          </p>
+          <p className="mt-0.5 break-words text-[11px] text-indigo-200/60">
+            {live && status?.report
+              ? `Project ${status.report.projectId}, read at ${new Date(
+                  status.report.fetchedAt
+                ).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Google can be about 3 minutes behind.`
+              : connected
+                ? `Connected${status?.projectId ? ` to ${status.projectId}` : ""}, but Google's numbers are not available.`
+                : "Connect Google once to see the real numbers for your whole project."}
+          </p>
+        </div>
+        {connected && (
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              className={smallButton}
+              disabled={busy}
+              onClick={() => void run(undefined, "?fresh=1")}
+            >
+              {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+              Refresh
+            </button>
+            <button type="button" className={smallButton} disabled={busy} onClick={handleDisconnect}>
+              <Unplug className="h-3 w-3" />
+              Disconnect
+            </button>
+          </div>
+        )}
+      </div>
+
+      {message && (
+        <p role="alert" className="mt-2.5 text-[11px] leading-relaxed text-rose-300">
+          {message}
+        </p>
+      )}
+
+      {status && !live && (
+        <details className="mt-3 text-[11px] text-indigo-100/80" open={connected || undefined}>
+          <summary className="cursor-pointer font-semibold text-[#fcac20]">
+            How to connect (about 5 minutes, once)
+          </summary>
+          <ol className="mt-2 list-decimal space-y-1.5 pl-4 leading-relaxed">
+            {SETUP_STEPS.map((s) => (
+              <li key={s.href}>
+                {s.text}{" "}
+                <a
+                  href={s.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#fcac20] underline underline-offset-2"
+                >
+                  {s.link}
+                </a>
+                .
+              </li>
+            ))}
+            <li>Open that account, then Keys, Add key, Create new key, JSON. A file downloads.</li>
+            <li>Choose that file here.</li>
+          </ol>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              void handleFile(file);
+            }}
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => fileRef.current?.click()}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#fcac20] px-3 py-1.5 text-xs font-bold text-[#141130] transition hover:brightness-105 disabled:opacity-50"
+          >
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+            {busy ? "Checking with Google..." : "Choose key file"}
+          </button>
+          <p className="mt-2 text-indigo-200/50">
+            The key can only read usage. It is kept in your user folder on this computer
+            (.kissa-ghar), outside the project.
+          </p>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function barColorClass(pctUsed: number, exhausted: boolean): string {
   if (exhausted || pctUsed >= 100) return "bg-rose-500";
   if (pctUsed >= 70) return "bg-[#fcac20]";
@@ -65,8 +272,10 @@ function textStatusClass(pctUsed: number, exhausted: boolean): string {
 }
 
 export function UsageMeterCard({ onClick }: { onClick: () => void }) {
-  const { snap, tick } = useUsageTracker();
+  const { snap: ownSnap, tick } = useUsageTracker();
   const ready = tick > 0;
+  const report = todaysReport(useGoogleUsage(), tick);
+  const snap = report ? withGoogleCounts(ownSnap, report) : ownSnap;
   const tts = getTtsAggregate(snap, ready ? tick : 0);
   const resetText = ready ? formatCountdown(tts.resetAtMs, tick) : "—";
 
@@ -74,7 +283,7 @@ export function UsageMeterCard({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="w-full rounded-xl border border-indigo-200/10 bg-[#110f26] px-3 py-2.5 text-left transition hover:border-[#fcac20]/40"
+      className="w-full rounded-xl border border-indigo-200/10 bg-[#110f26] px-3 py-2.5 text-left transition hover:border-[#fcac20]/40 short:py-1.5"
       title="View API usage & daily quota limits (Alt+U)"
     >
       <div className="flex items-center justify-between gap-2 text-[10px]">
@@ -88,18 +297,20 @@ export function UsageMeterCard({ onClick }: { onClick: () => void }) {
       </div>
 
       {/* Voiceover Quota Bar */}
-      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+      <div className="mt-2 h-1.5 w-full overflow-hidden short:mt-1 short:h-1 rounded-full bg-white/[0.08]">
         <div
           className={`h-full rounded-full transition-all duration-300 ${barColorClass(tts.pctUsed, tts.exhausted)}`}
           style={{ width: `${ready ? Math.max(tts.pctUsed, tts.used > 0 ? 6 : 0) : 0}%` }}
         />
       </div>
 
-      <div className="mt-1.5 flex items-center justify-between text-[9.5px] text-indigo-200/50">
+      <div className="mt-1.5 flex items-center justify-between text-[9.5px] text-indigo-200/50 short:mt-1 short:leading-tight">
         <span>
           {ready && tts.exhausted
             ? "VO exhausted"
-            : `${snap.text.used} text/art today`}
+            : report
+              ? `${report.models.reduce((n, m) => n + m.used, 0)} requests today (live)`
+              : `${snap.text.used} text/art today`}
         </span>
         <span className="inline-flex items-center gap-0.5 font-mono">
           <Clock className="h-2.5 w-2.5" />
@@ -111,8 +322,18 @@ export function UsageMeterCard({ onClick }: { onClick: () => void }) {
 }
 
 export function UsagePanelBody() {
-  const { snap, tick } = useUsageTracker();
+  const { snap: ownSnap, tick } = useUsageTracker();
+  const google = useGoogleUsage();
   const currentMs = tick > 0 ? tick : 0;
+  const report = todaysReport(google, currentMs);
+  const snap = report ? withGoogleCounts(ownSnap, report) : ownSnap;
+  const liveTotal = report?.models.reduce((n, m) => n + m.used, 0) ?? 0;
+  // Every other model that was used or refused today, plus the one that writes scripts.
+  const otherModels = (report?.models ?? []).filter(
+    (m) =>
+      !TTS_MODEL_IDS.some((id) => isSameModel(id, m.model)) &&
+      (m.used > 0 || m.refused > 0 || m.model === report?.textModel)
+  );
   const tts = getTtsAggregate(snap, currentMs);
   const textRemaining = Math.max(0, snap.text.limit - snap.text.used);
   const textPct =
@@ -135,6 +356,8 @@ export function UsagePanelBody() {
 
   return (
     <div className="space-y-5">
+      <GoogleConnection status={google} live={Boolean(report)} />
+
       <div className="grid grid-cols-3 gap-2.5">
         <div className="rounded-xl border border-indigo-200/10 bg-[#121028] p-3">
           <p className="text-[10px] font-medium uppercase tracking-wider text-indigo-200/50">
@@ -147,18 +370,22 @@ export function UsagePanelBody() {
         </div>
         <div className="rounded-xl border border-indigo-200/10 bg-[#121028] p-3">
           <p className="text-[10px] font-medium uppercase tracking-wider text-indigo-200/50">
-            Text / Art
+            {report ? "Requests Today" : "Text / Art"}
           </p>
-          <p className={`mt-1 font-mono text-xl font-bold ${textStatusClass(textPct, textExhausted)}`}>
-            {textRemaining}
-            <span className="text-xs font-normal text-indigo-200/45">/{snap.text.limit}</span>
-          </p>
+          {report ? (
+            <p className="mt-1 font-mono text-xl font-bold text-white">{liveTotal}</p>
+          ) : (
+            <p className={`mt-1 font-mono text-xl font-bold ${textStatusClass(textPct, textExhausted)}`}>
+              {textRemaining}
+              <span className="text-xs font-normal text-indigo-200/45">/{snap.text.limit}</span>
+            </p>
+          )}
         </div>
         <div className="rounded-xl border border-indigo-200/10 bg-[#121028] p-3">
           <p className="text-[10px] font-medium uppercase tracking-wider text-indigo-200/50">
             Resets In
           </p>
-          <p className="mt-1 font-mono text-lg font-bold text-white">
+          <p className="mt-1 whitespace-nowrap font-mono text-sm font-bold text-white sm:text-lg">
             {currentMs > 0 ? formatCountdown(tts.resetAtMs, currentMs) : "—"}
           </p>
         </div>
@@ -168,7 +395,7 @@ export function UsagePanelBody() {
         <div className="flex items-center justify-between">
           <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
             <Volume2 className="h-3.5 w-3.5 text-[#fcac20]" />
-            Voiceover Models (Free Tier: 10/day each)
+            {report ? "Voiceover Models" : "Voiceover Models (Free Tier: 10/day each)"}
           </h3>
           <span className="font-mono text-[10px] text-indigo-200/55">{tts.used} used</span>
         </div>
@@ -188,7 +415,9 @@ export function UsagePanelBody() {
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-mono text-indigo-100/90">{modelId}</span>
                   <span className={`font-mono font-semibold ${textStatusClass(pct, isExhausted)}`}>
-                    {isExhausted
+                    {b.limit === 0
+                      ? "Not on this plan"
+                      : isExhausted
                       ? `Exhausted${b.exhaustedUntil ? ` (${formatCountdown(b.exhaustedUntil, currentMs)})` : ""}`
                       : `${rem} / ${b.limit} left`}
                   </span>
@@ -205,22 +434,71 @@ export function UsagePanelBody() {
         </div>
       </div>
 
+      {report && (
+        <div className="space-y-3 rounded-xl border border-indigo-200/10 bg-[#110f26] p-4">
+          <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+            <Sparkles className="h-3.5 w-3.5 text-[#fcac20]" />
+            Other Models Today
+          </h3>
+          {otherModels.length === 0 && (
+            <p className="text-[11px] text-indigo-200/55">Nothing used yet today.</p>
+          )}
+          {otherModels.map((m) => {
+            const full = m.limit !== undefined && m.used >= m.limit;
+            const pct = m.limit ? Math.min(100, Math.round((m.used / m.limit) * 100)) : 0;
+            return (
+              <div key={m.model} className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="min-w-0 break-all font-mono text-indigo-100/90">{m.model}</span>
+                  <span className={`shrink-0 font-mono font-semibold ${textStatusClass(pct, full)}`}>
+                    {m.limit === 0
+                      ? "Not on this plan"
+                      : m.limit === undefined
+                        ? `${m.used} used`
+                        : `${Math.max(0, m.limit - m.used)} / ${m.limit} left`}
+                  </span>
+                </div>
+                {Boolean(m.limit) && (
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${barColorClass(pct, full)}`}
+                      style={{ width: `${Math.max(pct, m.used > 0 ? 3 : 0)}%` }}
+                    />
+                  </div>
+                )}
+                {m.refused > 0 && (
+                  <p className="text-[10px] text-rose-300/90">
+                    {m.refused} refused today for going over a limit
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div className="space-y-2.5 rounded-xl border border-indigo-200/10 bg-[#110f26] p-4">
         <div className="flex items-center justify-between text-xs">
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-white">
             <Sparkles className="h-3.5 w-3.5 text-[#fcac20]" />
-            Scripts, Critiques & SVG Art (Est. Daily Pool)
+            {report
+              ? "Made in Kissa Ghar Today (this browser)"
+              : "Scripts, Critiques & SVG Art (Est. Daily Pool)"}
           </h3>
-          <span className={`font-mono text-[11px] font-semibold ${textStatusClass(textPct, textExhausted)}`}>
-            {textExhausted ? "Exhausted" : `${snap.text.used} / ${snap.text.limit}`}
-          </span>
+          {!report && (
+            <span className={`font-mono text-[11px] font-semibold ${textStatusClass(textPct, textExhausted)}`}>
+              {textExhausted ? "Exhausted" : `${snap.text.used} / ${snap.text.limit}`}
+            </span>
+          )}
         </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-          <div
-            className={`h-full rounded-full transition-all duration-300 ${barColorClass(textPct, textExhausted)}`}
-            style={{ width: `${Math.max(textPct, snap.text.used > 0 ? 3 : 0)}%` }}
-          />
-        </div>
+        {!report && (
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${barColorClass(textPct, textExhausted)}`}
+              style={{ width: `${Math.max(textPct, snap.text.used > 0 ? 3 : 0)}%` }}
+            />
+          </div>
+        )}
         <div className="grid grid-cols-5 gap-1.5 pt-2 text-center">
           {[
             { label: "Scripts", val: snap.breakdown.scripts },
@@ -238,9 +516,10 @@ export function UsagePanelBody() {
       </div>
 
       <p className="text-[11px] leading-relaxed text-indigo-200/50">
-        Counters track every API call sent from Kissa Ghar in this browser (resets midnight PT /{" "}
-        {resetLocalLabel} local) and lock to <strong className="text-rose-300">Exhausted</strong>{" "}
-        with the exact reset countdown whenever Google returns a daily <code>429</code> limit.
+        {report
+          ? "These numbers cover everything that uses this Google project, including AI Studio, other apps and other computers."
+          : "These numbers count successful requests from Kissa Ghar in this browser. Use of the same key anywhere else is not included."}{" "}
+        They start again at midnight Pacific time ({resetLocalLabel} for you).
       </p>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-indigo-200/10 pt-3">

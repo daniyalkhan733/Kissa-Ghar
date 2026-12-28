@@ -17,7 +17,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { STYLE_PRESETS } from "@/lib/constants";
+import { getStyle } from "@/lib/constants";
 import { formatUsd, sumProjectSpend } from "@/lib/cost";
 import type { Project } from "@/lib/schemas";
 import { PROJECT_TEMPLATES, type ProjectTemplate } from "@/lib/templates";
@@ -35,6 +35,8 @@ interface ProjectsHubProps {
   onDeleteProject: (projectId: string) => void;
   onImportClick: () => void;
   onLoadDemo: () => void;
+  /** The master story input shown at the top */
+  storyBox: React.ReactNode;
 }
 
 export function ProjectsHub({
@@ -50,6 +52,7 @@ export function ProjectsHub({
   onDeleteProject,
   onImportClick,
   onLoadDemo,
+  storyBox,
 }: ProjectsHubProps) {
   const [query, setQuery] = useState("");
 
@@ -60,57 +63,30 @@ export function ProjectsHub({
       (p) =>
         p.title.toLowerCase().includes(q) ||
         p.description.toLowerCase().includes(q) ||
-        STYLE_PRESETS[p.styleBible.preset].label.toLowerCase().includes(q)
+        getStyle(p.styleBible.preset).label.toLowerCase().includes(q)
     );
   }, [projects, query]);
 
   return (
-    <div className="space-y-8 pb-6">
-      {/* Studio Welcome Banner */}
-      <section className="relative overflow-hidden rounded-2xl border border-indigo-200/12 bg-gradient-to-br from-[#16133a] via-[#100e26] to-[#0c0a1d] p-6 sm:p-7">
-        <div className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-[#fcac20]/10 blur-3xl" />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="max-w-xl">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#fcac20]/30 bg-[#fcac20]/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#fcac20]">
-              <Sparkles className="h-3 w-3" />
-              Projects Workspace
-            </div>
-            <h2 className="mt-2.5 text-2xl font-bold tracking-tight text-white">
-              What story are we making today?
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-indigo-200/65 sm:text-sm">
-              Pick a one-click starter template below or open an existing project. Everything saves
-              automatically to your local workspace.
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-            <button
-              onClick={onImportClick}
-              className="inline-flex items-center gap-2 rounded-xl border border-indigo-200/15 bg-white/[0.04] px-3.5 py-2.5 text-xs font-medium text-indigo-100 transition hover:bg-white/10"
-            >
-              <Upload className="h-4 w-4" />
-              Import Backup
-            </button>
-            <button
-              onClick={onCreateBlank}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#fcac20] px-4 py-2.5 text-xs font-bold text-[#141130] shadow-lg shadow-[#fcac20]/20 transition hover:brightness-105"
-            >
-              <FolderPlus className="h-4 w-4" />
-              New Project
-            </button>
-          </div>
-        </div>
-      </section>
+    <div className="space-y-8 pb-6 short:space-y-5">
+      {storyBox}
 
       {/* One-Click Starter Templates */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-white">Quick-Start Templates</h3>
             <p className="text-[11px] text-indigo-200/55">
-              One click sets up the aspect ratio, art style, tone, and starter idea.
+              Fills in the format, tone and starter idea. You then choose the animation style and cast.
             </p>
           </div>
+          <button
+            onClick={onImportClick}
+            className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-indigo-200/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-indigo-100 transition hover:bg-white/10"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Import Backup
+          </button>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -118,7 +94,7 @@ export function ProjectsHub({
             <button
               key={tpl.id}
               onClick={() => onCreateFromTemplate(tpl)}
-              className="group relative flex flex-col justify-between rounded-2xl border border-indigo-200/10 bg-[#110f26]/90 p-4 text-left transition hover:-translate-y-0.5 hover:border-[#fcac20]/50 hover:bg-[#171436]"
+              className="group relative flex flex-col justify-between rounded-2xl border border-indigo-200/10 bg-[#110f26]/90 p-4 lg:max-xl:p-3 text-left transition hover:-translate-y-0.5 hover:border-[#fcac20]/50 hover:bg-[#171436]"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -212,7 +188,7 @@ export function ProjectsHub({
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
             {filtered.map((proj) => {
               const isActive = proj.id === activeProjectId;
               const completedClips = proj.scenes.filter((s) =>
@@ -238,7 +214,7 @@ export function ProjectsHub({
                             {proj.aspectRatio}
                           </span>
                           <span className="rounded-md bg-[#fcac20]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#fcac20]">
-                            {STYLE_PRESETS[proj.styleBible.preset].label}
+                            {getStyle(proj.styleBible.preset).label}
                           </span>
                           {proj.isDemo && (
                             <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">

@@ -16,6 +16,8 @@ import {
   Wand2,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { prepareCastArt } from "@/lib/cast";
+import { buildNewCastAssets, findCharacter, findMentionedAssets, voiceForScene } from "@/lib/consistency";
 import {
   buildStyleSummary,
   resolveSpeakerVoice,
@@ -25,6 +27,7 @@ import {
 } from "@/lib/constants";
 import { uid } from "@/lib/media";
 import type {
+  ActionBeat,
   DirectorCritique,
   Project,
   SceneItem,
@@ -37,6 +40,83 @@ interface Stage1ScriptProps {
   prefs: StudioPreferences;
   onUpdateProject: (updater: (prev: Project) => Project) => void;
   onNextStage: () => void;
+}
+
+function ActionBeatsEditor({
+  beats,
+  durationSec,
+  onChange,
+}: {
+  beats: ActionBeat[];
+  durationSec: number;
+  onChange: (next: ActionBeat[]) => void;
+}) {
+  const update = (index: number, patch: Partial<ActionBeat>) =>
+    onChange(beats.map((b, i) => (i === index ? { ...b, ...patch } : b)));
+  const clamp = (value: string) => Math.min(durationSec, Math.max(0, Number(value) || 0));
+  const field =
+    "rounded-lg border border-white/10 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/60 focus:outline-none";
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-medium text-zinc-400">Timed Actions (who does what, and when)</span>
+        <button
+          type="button"
+          disabled={beats.length >= 8}
+          onClick={() => {
+            const startSec = Math.min(durationSec, beats[beats.length - 1]?.endSec ?? 0);
+            onChange([...beats, { startSec, endSec: Math.min(durationSec, startSec + 2), action: "" }]);
+          }}
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/10 disabled:opacity-40"
+        >
+          <Plus className="h-3 w-3" />
+          Add action
+        </button>
+      </div>
+      {beats.map((beat, i) => (
+        <div key={i} className="flex items-center gap-1.5">
+          <input
+            type="number"
+            aria-label="Starts at second"
+            min={0}
+            max={durationSec}
+            step={0.5}
+            value={beat.startSec}
+            onChange={(e) => update(i, { startSec: clamp(e.target.value) })}
+            className={`w-14 font-mono ${field}`}
+          />
+          <span className="text-[11px] text-zinc-500">to</span>
+          <input
+            type="number"
+            aria-label="Ends at second"
+            min={0}
+            max={durationSec}
+            step={0.5}
+            value={beat.endSec}
+            onChange={(e) => update(i, { endSec: clamp(e.target.value) })}
+            className={`w-14 font-mono ${field}`}
+          />
+          <input
+            type="text"
+            aria-label="Action"
+            value={beat.action}
+            onChange={(e) => update(i, { action: e.target.value })}
+            placeholder="Meera gasps and steps back, eyes wide"
+            className={`min-w-0 flex-1 ${field}`}
+          />
+          <button
+            type="button"
+            aria-label="Remove action"
+            onClick={() => onChange(beats.filter((_, n) => n !== i))}
+            className="rounded p-1.5 text-zinc-500 hover:bg-rose-500/20 hover:text-rose-300"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function Stage1Script({
@@ -74,6 +154,7 @@ export function Stage1Script({
       const res = await apiFetch<{
         title: string;
         logline: string;
+        cast: Array<{ name: string; description: string }>;
         scenes: Array<{
           title: string;
           durationSec: number;
@@ -82,6 +163,7 @@ export function Stage1Script({
           audioPrompt: string;
           voiceover: string;
           speaker?: string;
+          actionBeats?: ActionBeat[];
           topBanner?: string;
           hudCard?: { title: string; metric: string; badge?: string };
           suggestedCharacters: string[];
@@ -97,7 +179,7 @@ export function Stage1Script({
           styleSummary: buildStyleSummary(project),
           sitcomMode,
           characters: project.assets
-            .filter((a) => a.category === "character" || a.category === "location")
+            .filter((a) => a.category !== "frame" && a.category !== "style")
             .map((a) => ({ name: a.name, description: a.description })),
           textModel: prefs.textModel,
         },
@@ -112,17 +194,19 @@ export function Stage1Script({
         return;
       }
 
+      // Characters the script introduced join the library first, so every scene shares one definition
+      const newCast = buildNewCastAssets(res.data.cast ?? [], project.assets);
+      const library = [...newCast, ...project.assets];
+
       const newScenes: SceneItem[] = res.data.scenes.map((s, idx) => {
-        // Auto-match existing library assets by name
-        const lowerNames = (s.suggestedCharacters || []).map((n) => n.toLowerCase());
-        const matchedIds = project.assets
-          .filter(
-            (a) =>
-              lowerNames.some((n) => a.name.toLowerCase().includes(n) || n.includes(a.name.toLowerCase())) ||
-              s.visualDescription.toLowerCase().includes(a.name.toLowerCase())
-          )
+        const beats = (s.actionBeats ?? []).filter((b) => b.action.trim());
+        const matchedIds = findMentionedAssets(
+          library,
+          [s.visualDescription, s.speaker ?? "", ...(s.suggestedCharacters ?? []), ...beats.map((b) => b.action)].join(" . ")
+        )
           .slice(0, 6)
           .map((a) => a.id);
+        const speaker = findCharacter(library, s.speaker);
 
         return {
           id: uid("scene"),
@@ -133,8 +217,10 @@ export function Stage1Script({
           cameraPrompt: s.cameraPrompt,
           audioPrompt: s.audioPrompt,
           voiceover: s.voiceover || "",
-          speaker: s.speaker,
-          voiceName: s.speaker ? resolveSpeakerVoice(s.speaker, prefs.ttsVoice) : undefined,
+          actionBeats: beats,
+          speaker: speaker?.name ?? s.speaker,
+          voiceName:
+            speaker?.defaultVoice ?? (s.speaker ? resolveSpeakerVoice(s.speaker, prefs.ttsVoice) : undefined),
           topBanner: s.topBanner,
           hudCard: s.hudCard,
           referenceAssetIds: matchedIds,
@@ -151,6 +237,7 @@ export function Stage1Script({
         targetDurationSec: targetDuration,
         description: prev.description || res.data!.logline,
         styleBible: { ...prev.styleBible, tone: tone.trim() },
+        assets: [...newCast, ...prev.assets],
         scenes: newScenes,
         critique: undefined,
         isDemo: false,
@@ -160,8 +247,18 @@ export function Stage1Script({
       pushToast({
         kind: "success",
         title: `Generated ${newScenes.length} scenes`,
-        message: `Structured with ${res.model || prefs.textModel}. Ready to review or refine.`,
+        message: newCast.length
+          ? `New characters added to your library: ${newCast.map((c) => c.name).join(", ")}.`
+          : "Uses the characters already in your library.",
       });
+
+      const patches = await prepareCastArt({ ...project, assets: library }, prefs);
+      if (Object.keys(patches).length) {
+        onUpdateProject((prev) => ({
+          ...prev,
+          assets: prev.assets.map((a) => ({ ...a, ...patches[a.id] })),
+        }));
+      }
     } finally {
       setGenerating(false);
     }
@@ -217,6 +314,23 @@ export function Stage1Script({
       scenes: prev.scenes.map((s) => (s.id === sceneId ? { ...s, ...patch } : s)),
     }));
   };
+
+  /** A character keeps one voice everywhere, so changing it here changes it for every scene. */
+  const setVoice = (scene: SceneItem, voiceName: string) => {
+    const speaker = findCharacter(project.assets, scene.speaker);
+    onUpdateProject((prev) => ({
+      ...prev,
+      assets: prev.assets.map((a) => (a.id === speaker?.id ? { ...a, defaultVoice: voiceName } : a)),
+      scenes: prev.scenes.map((s) => (s.id === scene.id ? { ...s, voiceName } : s)),
+    }));
+  };
+
+  const castNames = project.assets.filter((a) => a.category === "character").map((a) => a.name);
+  const speakerOptions = castNames.length
+    ? [...castNames, "Narrator"]
+    : project.styleBible.preset === "office-sitcom"
+      ? Object.keys(SITCOM_SPEAKER_VOICES)
+      : ["Narrator"];
 
   const moveScene = (index: number, delta: -1 | 1) => {
     const target = index + delta;
@@ -564,15 +678,17 @@ export function Stage1Script({
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[11px] font-medium text-zinc-400">Duration (3–15s)</span>
+                        <span className="text-[11px] font-medium text-zinc-400">Duration (1.5–15s)</span>
                         <input
                           type="number"
-                          min={3}
+                          min={1.5}
                           max={15}
+                          step={0.5}
+                          title="Paid Omni clips are at least 3 seconds"
                           value={scene.durationSec}
                           onChange={(e) =>
                             updateScene(scene.id, {
-                              durationSec: Math.min(15, Math.max(3, Number(e.target.value) || 3)),
+                              durationSec: Math.min(15, Math.max(1.5, Number(e.target.value) || 3)),
                             })
                           }
                           className="w-full rounded-lg border border-white/10 bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-100 focus:border-amber-500/60 focus:outline-none"
@@ -618,6 +734,12 @@ export function Stage1Script({
                       </label>
                     </div>
 
+                    <ActionBeatsEditor
+                      beats={scene.actionBeats ?? []}
+                      durationSec={scene.durationSec}
+                      onChange={(actionBeats) => updateScene(scene.id, { actionBeats })}
+                    />
+
                     <label className="block space-y-1">
                       <span className="text-[11px] font-medium text-zinc-400">
                         Voiceover / Caption Line
@@ -636,39 +758,36 @@ export function Stage1Script({
                         <span className="text-[11px] font-medium text-zinc-400">Speaker (Optional)</span>
                         <input
                           type="text"
-                          list={
-                            project.styleBible.preset === "office-sitcom"
-                              ? "kissa-speakers"
-                              : undefined
-                          }
+                          list="kissa-speakers"
                           value={scene.speaker || ""}
                           onChange={(e) =>
                             updateScene(scene.id, {
                               speaker: e.target.value || undefined,
                               voiceName: e.target.value
-                                ? resolveSpeakerVoice(e.target.value, prefs.ttsVoice)
+                                ? findCharacter(project.assets, e.target.value)?.defaultVoice ??
+                                  resolveSpeakerVoice(e.target.value, prefs.ttsVoice)
                                 : undefined,
                             })
                           }
-                          placeholder={
-                            project.styleBible.preset === "office-sitcom"
-                              ? "e.g., Lalaji (Boss)"
-                              : "e.g., Narrator, Lead Character"
-                          }
+                          placeholder="Choose a character or Narrator"
                           className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500/60 focus:outline-none"
                         />
                         <datalist id="kissa-speakers">
-                          {Object.keys(SITCOM_SPEAKER_VOICES).map((sp) => (
+                          {speakerOptions.map((sp) => (
                             <option key={sp} value={sp} />
                           ))}
                         </datalist>
                       </label>
 
                       <label className="space-y-1">
-                        <span className="text-[11px] font-medium text-zinc-400">TTS Voice</span>
+                        <span className="text-[11px] font-medium text-zinc-400">
+                          {findCharacter(project.assets, scene.speaker)
+                            ? `Voice of ${findCharacter(project.assets, scene.speaker)!.name} (all scenes)`
+                            : "TTS Voice"}
+                        </span>
                         <select
-                          value={scene.voiceName || resolveSpeakerVoice(scene.speaker, prefs.ttsVoice)}
-                          onChange={(e) => updateScene(scene.id, { voiceName: e.target.value })}
+                          value={voiceForScene(project, scene, prefs.ttsVoice)}
+                          onChange={(e) => setVoice(scene, e.target.value)}
                           className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
                         >
                           {TTS_VOICE_OPTIONS.map((v) => (

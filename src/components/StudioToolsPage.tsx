@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { assetToVaultCharacter, createAssetArt, vaultCharacterToAsset } from "@/lib/cast";
 import { buildStyleSummary, TTS_VOICE_OPTIONS } from "@/lib/constants";
 import { base64ToBlob, fileToDataUrl, nowMs, triggerDownload, uid } from "@/lib/media";
 import type {
@@ -30,7 +31,6 @@ import type {
   GlobalCharacter,
   Project,
   ProjectAsset,
-  SitcomRigId,
   StudioPreferences,
   WorldAsset,
   WorldAssetKind,
@@ -138,7 +138,6 @@ export function StudioToolsPage({
   onUpdateProject,
 }: StudioToolsPageProps) {
   const { pushToast } = useToast();
-  const isSitcomProject = project?.styleBible.preset === "office-sitcom";
 
   // Global lists
   const [vaultChars, setVaultChars] = useState<GlobalCharacter[]>([]);
@@ -167,7 +166,6 @@ export function StudioToolsPage({
   const [vaultPersonality, setVaultPersonality] = useState("");
   const [vaultCatchphrases, setVaultCatchphrases] = useState("");
   const [vaultVoice, setVaultVoice] = useState(prefs.ttsVoice || "Kore");
-  const [vaultRig, setVaultRig] = useState<SitcomRigId | "">("");
   const [editingCharId, setEditingCharId] = useState<string | null>(null);
   const [vaultSaving, setVaultSaving] = useState(false);
   const [vaultEnhancing, setVaultEnhancing] = useState(false);
@@ -263,32 +261,25 @@ export function StudioToolsPage({
     }
     setGeneratingAsset(true);
     try {
-      const res = await apiFetch<{ base64: string; mimeType: string }>("/api/assets/generate", {
-        apiKey: prefs.apiKey,
-        body: {
-          name: name.trim(),
-          category,
-          description: description.trim(),
-          styleSummary: buildStyleSummary(project),
-          aspectRatio: category === "location" ? project.aspectRatio : "1:1",
-          mode: prefs.generationMode,
-          textModel: prefs.textModel,
-          imageModel: prefs.imageModel,
-        },
+      const art = await createAssetArt({
+        name: name.trim(),
+        category,
+        description: description.trim(),
+        styleBible: project.styleBible,
+        aspectRatio: project.aspectRatio,
+        prefs,
       });
-      if (!res.ok || !res.data?.base64) {
-        throw new Error(res.error?.message || "Asset generation failed.");
-      }
       const id = uid("asset");
-      const blob = base64ToBlob(res.data.base64, res.data.mimeType);
-      await saveBlob(assetBlobKey(id), blob, res.data.mimeType);
+      await saveBlob(assetBlobKey(id), art.blob, art.mimeType);
       const created: ProjectAsset = {
         id,
         name: name.trim(),
         category,
         description: description.trim(),
-        mimeType: res.data.mimeType,
+        mimeType: art.mimeType,
         hasBlob: true,
+        artStyle: art.artStyle,
+        artSource: art.artSource,
         createdAt: nowMs(),
       };
       onUpdateProject((prev) => ({ ...prev, assets: [created, ...prev.assets] }));
@@ -307,29 +298,13 @@ export function StudioToolsPage({
   };
 
   const handlePromoteAssetToGlobal = async (asset: ProjectAsset) => {
-    const srcBlob = asset.hasBlob ? await getBlob(assetBlobKey(asset.id)) : undefined;
     if (asset.category === "character") {
-      const id = uid("char");
-      if (srcBlob) await saveBlob(vaultBlobKey(id), srcBlob, asset.mimeType);
-      const char: GlobalCharacter = {
-        id,
-        name: asset.name,
-        role: "Saved Character",
-        appearance: asset.description,
-        outfit: "",
-        personality: "",
-        catchphrases: "",
-        defaultVoice: asset.defaultVoice || prefs.ttsVoice || "Kore",
-        mimeType: asset.mimeType,
-        hasBlob: Boolean(srcBlob),
-        previewUrl: !srcBlob ? asset.previewUrl : undefined,
-        createdAt: nowMs(),
-        updatedAt: nowMs(),
-      };
+      const char = await assetToVaultCharacter(asset, prefs.ttsVoice);
       await saveVaultCharacter(char);
       setVaultChars((prev) => [char, ...prev]);
       pushToast({ kind: "success", title: `Saved "${asset.name}" to Character Vault` });
     } else {
+      const srcBlob = asset.hasBlob ? await getBlob(assetBlobKey(asset.id)) : undefined;
       const kind: WorldAssetKind =
         asset.category === "prop" ? "prop" : asset.category === "style" ? "style" : "location";
       const id = uid("world");
@@ -380,7 +355,6 @@ export function StudioToolsPage({
     setVaultPersonality("");
     setVaultCatchphrases("");
     setVaultVoice(prefs.ttsVoice || "Kore");
-    setVaultRig("");
   };
 
   const startEditVaultChar = (char: GlobalCharacter) => {
@@ -392,7 +366,6 @@ export function StudioToolsPage({
     setVaultPersonality(char.personality || "");
     setVaultCatchphrases(char.catchphrases || "");
     setVaultVoice(char.defaultVoice || prefs.ttsVoice || "Kore");
-    setVaultRig(char.sitcomRig || "");
     pushToast({ kind: "info", title: `Editing "${char.name}"`, message: "Update fields, click AI Improve, or regenerate art." });
   };
 
@@ -447,6 +420,8 @@ export function StudioToolsPage({
       const updated: GlobalCharacter = {
         ...char,
         mimeType,
+        artStyle: undefined,
+        artSource: undefined,
         hasBlob: true,
         previewUrl: undefined,
         updatedAt: nowMs(),
@@ -464,26 +439,20 @@ export function StudioToolsPage({
   const handleRegenerateVaultArt = async (char: GlobalCharacter) => {
     setVaultArtBusyId(char.id);
     try {
-      const res = await apiFetch<{ base64: string; mimeType: string }>("/api/assets/generate", {
-        apiKey: prefs.apiKey,
-        body: {
-          name: char.name,
-          category: "character",
-          description: buildVaultCharacterDescription(char),
-          styleSummary: project ? buildStyleSummary(project) : "Photorealistic live-action cinematic costume sheet",
-          aspectRatio: "1:1",
-          mode: prefs.generationMode,
-          textModel: prefs.textModel,
-          imageModel: prefs.imageModel,
-        },
+      const art = await createAssetArt({
+        name: char.name,
+        category: "character",
+        description: buildVaultCharacterDescription(char),
+        avatar: char.avatar,
+        styleBible: project?.styleBible,
+        prefs,
       });
-      if (!res.ok || !res.data?.base64) {
-        throw new Error(res.error?.message || "Art generation failed.");
-      }
-      await saveBlob(vaultBlobKey(char.id), base64ToBlob(res.data.base64, res.data.mimeType), res.data.mimeType);
+      await saveBlob(vaultBlobKey(char.id), art.blob, art.mimeType);
       const updated: GlobalCharacter = {
         ...char,
-        mimeType: res.data.mimeType,
+        artStyle: art.artStyle,
+        artSource: art.artSource,
+        mimeType: art.mimeType,
         hasBlob: true,
         previewUrl: undefined,
         updatedAt: nowMs(),
@@ -499,7 +468,8 @@ export function StudioToolsPage({
   };
 
   const handleCopyCharPrompt = async (char: GlobalCharacter) => {
-    const prompt = `Photorealistic live-action film costume turnaround reference sheet of "${char.name}" (${char.role}). Neutral dark charcoal studio backdrop, soft even overhead cinema lighting with crisp rim light. Four neat poses: full-body front view, 3/4 view, back view, and close-up face portrait.\n\nAppearance: ${char.appearance || "Consistent realistic features"}\nOutfit & props: ${char.outfit || "Authentic weathered fabrics and detailed props"}\nPersonality vibe: ${char.personality || "Expressive, commanding presence"}\n\nStyle: 8K VFX look-dev photography, ARRI Alexa 65 lens, physically based materials, natural textures, subtle film grain. Zero text, zero labels, zero logos, zero watermarks.`;
+    const styleLine = project ? buildStyleSummary(project) : "Stylized animated film character design";
+    const prompt = `Animation model sheet of "${char.name}" (${char.role}) on a plain light background with soft, even light. Four poses in one row: full-body front view, 3/4 view, back view, and a close-up of the face.\n\nAppearance: ${char.appearance || "(not described)"}\nOutfit & props: ${char.outfit || "(not described)"}\nPersonality: ${char.personality || "Expressive"}\n\nStyle: ${styleLine}\n\nThe face, hair, outfit and colours are identical in all four poses. No text, labels, logos or watermarks.`;
     await navigator.clipboard.writeText(prompt).catch(() => {});
     pushToast({ kind: "success", title: "Turnaround prompt copied!", message: `Paste into Gemini / Midjourney / Flux for ${char.name}.` });
   };
@@ -523,8 +493,11 @@ export function StudioToolsPage({
         personality: vaultPersonality.trim(),
         catchphrases: vaultCatchphrases.trim(),
         defaultVoice: vaultVoice,
-        sitcomRig: isSitcomProject && vaultRig ? vaultRig : existing?.sitcomRig,
-        mimeType: existing?.mimeType || "image/svg+xml",
+        sitcomRig: existing?.sitcomRig,
+        avatar: existing?.avatar,
+        artStyle: existing?.artStyle,
+        artSource: existing?.artSource,
+        mimeType: existing?.mimeType || "image/png",
         hasBlob: existing?.hasBlob || false,
         previewUrl: existing?.previewUrl,
         createdAt: existing?.createdAt || now,
@@ -536,26 +509,23 @@ export function StudioToolsPage({
       let previewUrl = draftChar.previewUrl;
       let artError: string | undefined;
       if (generateArt) {
-        const res = await apiFetch<{ base64: string; mimeType: string }>("/api/assets/generate", {
-          apiKey: prefs.apiKey,
-          body: {
+        try {
+          const art = await createAssetArt({
             name: draftChar.name,
             category: "character",
             description: fullDesc,
-            styleSummary: project ? buildStyleSummary(project) : "Cinematic illustrated animation",
-            aspectRatio: "1:1",
-            mode: prefs.generationMode,
-            textModel: prefs.textModel,
-            imageModel: prefs.imageModel,
-          },
-        });
-        if (res.ok && res.data?.base64) {
-          await saveBlob(vaultBlobKey(id), base64ToBlob(res.data.base64, res.data.mimeType), res.data.mimeType);
+            avatar: draftChar.avatar,
+            styleBible: project?.styleBible,
+            prefs,
+          });
+          await saveBlob(vaultBlobKey(id), art.blob, art.mimeType);
           hasBlob = true;
-          mimeType = res.data.mimeType;
+          mimeType = art.mimeType;
           previewUrl = undefined;
-        } else {
-          artError = res.error?.message || "Could not generate image.";
+          draftChar.artStyle = art.artStyle;
+          draftChar.artSource = art.artSource;
+        } catch (err) {
+          artError = err instanceof Error ? err.message : "Could not create the artwork.";
         }
       }
       const created: GlobalCharacter = {
@@ -588,27 +558,7 @@ export function StudioToolsPage({
       pushToast({ kind: "info", title: "Open a project first to add characters" });
       return;
     }
-    const id = uid("asset");
-    let hasBlob = false;
-    if (char.hasBlob) {
-      const b = await getBlob(vaultBlobKey(char.id));
-      if (b) {
-        await saveBlob(assetBlobKey(id), b, char.mimeType);
-        hasBlob = true;
-      }
-    }
-    const asset: ProjectAsset = {
-      id,
-      name: char.name,
-      category: "character",
-      description: buildVaultCharacterDescription(char),
-      mimeType: char.mimeType,
-      hasBlob,
-      previewUrl: !hasBlob ? char.previewUrl : undefined,
-      vaultCharacterId: char.id,
-      defaultVoice: char.defaultVoice,
-      createdAt: nowMs(),
-    };
+    const asset = await vaultCharacterToAsset(char);
     onUpdateProject((prev) => ({ ...prev, assets: [asset, ...prev.assets] }));
     pushToast({ kind: "success", title: `Added "${char.name}" to ${project.title}` });
   };
@@ -707,7 +657,7 @@ export function StudioToolsPage({
           name: item.name,
           category: item.kind,
           description: buildWorldAssetDescription(item),
-          styleSummary: project ? buildStyleSummary(project) : "Cinematic photorealistic environment",
+          styleSummary: project ? buildStyleSummary(project) : "Stylized animated film environment",
           aspectRatio: item.kind === "location" ? "16:9" : "1:1",
           mode: prefs.generationMode,
           textModel: prefs.textModel,
@@ -734,7 +684,8 @@ export function StudioToolsPage({
   };
 
   const handleCopyWorldPrompt = async (item: WorldAsset) => {
-    const prompt = `Photorealistic cinematic 16:9 production concept art for ${item.kind} "${item.name}".\nSetting: ${item.setting || "Detailed atmospheric environment"}\nAtmosphere: ${item.atmosphere || "Moody cinematic air and depth"}\nLighting: ${item.lighting || "Dramatic volumetric rim lighting"}\nColor palette: ${item.palette || "Rich cinema-graded tones"}\nNotes: ${item.notes || "Authentic textures, no text or watermarks"}\n\nStyle: ARRI Alexa 65 anamorphic cinematography, ultra-detailed materials, subtle film grain. Zero text, zero logos, zero watermarks.`;
+    const styleLine = project ? buildStyleSummary(project) : "Stylized animated film background art";
+    const prompt = `Animation production art of the ${item.kind} "${item.name}", 16:9.\nSetting: ${item.setting || "(not described)"}\nAtmosphere: ${item.atmosphere || "(not described)"}\nLighting: ${item.lighting || "(not described)"}\nColor palette: ${item.palette || "(not described)"}\nNotes: ${item.notes || "none"}\n\nStyle: ${styleLine}\n\nNo people, text, logos or watermarks.`;
     await navigator.clipboard.writeText(prompt).catch(() => {});
     pushToast({ kind: "success", title: "Prompt copied!", message: `Ready to paste for ${item.name}.` });
   };
@@ -767,7 +718,7 @@ export function StudioToolsPage({
             name: wName.trim(),
             category: wKind,
             description: fullDesc,
-            styleSummary: project ? buildStyleSummary(project) : "Cinematic illustrated environment",
+            styleSummary: project ? buildStyleSummary(project) : "Stylized animated film environment",
             aspectRatio: wKind === "location" ? "16:9" : "1:1",
             mode: prefs.generationMode,
             textModel: prefs.textModel,
@@ -875,15 +826,15 @@ export function StudioToolsPage({
   };
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="space-y-6 pb-8 short:space-y-4">
       {/* Studio Tools Header + Full-Width Tab Switcher */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-indigo-200/12 bg-gradient-to-br from-[#16133a] via-[#100e26] to-[#0c0a1d] p-5 sm:p-6">
+      <div className="flex flex-col gap-4 rounded-2xl border border-indigo-200/12 bg-gradient-to-br from-[#16133a] via-[#100e26] to-[#0c0a1d] p-5 sm:p-6 short:gap-2.5 short:px-4 short:py-3">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#fcac20]">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#fcac20] short:hidden">
               Studio Tools Workspace
             </p>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight text-white">
+            <h2 className="mt-1 text-xl font-bold tracking-tight text-white sm:text-2xl short:mt-0 short:text-lg">
               {tab === "assets"
                 ? "Project Assets & References"
                 : tab === "characters"
@@ -908,14 +859,14 @@ export function StudioToolsPage({
           </div>
         </div>
 
-        <nav className="flex flex-wrap gap-1.5 rounded-xl border border-indigo-200/10 bg-[#0b091a]/80 p-1">
+        <nav className="flex flex-wrap gap-1.5 rounded-xl lg:max-xl:gap-0.5 border border-indigo-200/10 bg-[#0b091a]/80 p-1">
           {TOOL_TABS.map(({ id, label, icon: Icon }) => {
             const active = tab === id;
             return (
               <button
                 key={id}
                 onClick={() => onChangeTab(id)}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition lg:max-xl:gap-1.5 lg:max-xl:px-2.5 short:py-1.5 ${
                   active
                     ? "bg-[#fcac20] text-[#141130] shadow shadow-[#fcac20]/20"
                     : "text-indigo-200/70 hover:bg-white/[0.06] hover:text-white"
@@ -1165,7 +1116,7 @@ export function StudioToolsPage({
               placeholder="Catchphrase / signature line (optional)"
               className="w-full rounded-lg border border-indigo-200/10 bg-[#0b091a] px-2.5 py-2 text-xs text-white placeholder:text-indigo-200/35 focus:border-emerald-500/60 focus:outline-none"
             />
-            <div className={`grid gap-2 ${isSitcomProject ? "grid-cols-2" : "grid-cols-1"}`}>
+            <div className="grid grid-cols-1 gap-2">
               <select
                 value={vaultVoice}
                 onChange={(e) => setVaultVoice(e.target.value)}
@@ -1177,20 +1128,6 @@ export function StudioToolsPage({
                   </option>
                 ))}
               </select>
-              {isSitcomProject && (
-                <select
-                  value={vaultRig}
-                  onChange={(e) => setVaultRig(e.target.value as SitcomRigId | "")}
-                  className="rounded-lg border border-indigo-200/10 bg-[#0b091a] px-2.5 py-2 text-xs text-white"
-                >
-                  <option value="">No Sitcom Rig</option>
-                  <option value="lalaji">Rig: Lalaji Boss</option>
-                  <option value="doom">Rig: Mask Doom</option>
-                  <option value="fresher">Rig: Fresher</option>
-                  <option value="senior">Rig: Purana Khiladi</option>
-                  <option value="hr">Rig: HR / Admin</option>
-                </select>
-              )}
             </div>
             <div className="flex flex-wrap gap-2 pt-1">
               <button

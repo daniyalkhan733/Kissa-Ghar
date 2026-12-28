@@ -27,6 +27,7 @@ import {
 import { BrandLogo, BrandSplash } from "@/components/BrandSplash";
 import { ProjectModal } from "@/components/ProjectModal";
 import { ProjectsHub } from "@/components/ProjectsHub";
+import { StoryBox } from "@/components/StoryBox";
 import { ShortcutsModal } from "@/components/ShortcutsModal";
 import { UsageMeterCard } from "@/components/UsageModal";
 import { Stage1Script } from "@/components/Stage1Script";
@@ -38,11 +39,12 @@ import { useToast } from "@/components/ToastProvider";
 import {
   createDemoProject,
   DEFAULT_PREFERENCES,
-  STYLE_PRESETS,
+  getStyle,
 } from "@/lib/constants";
+import { prepareCastArt, vaultCharacterToAsset } from "@/lib/cast";
 import { formatUsd, sumProjectSpend } from "@/lib/cost";
 import { nowMs, safeFilename, triggerDownload, uid } from "@/lib/media";
-import type { Project, StudioPreferences, StudioStage } from "@/lib/schemas";
+import type { GlobalCharacter, Project, StudioPreferences, StudioStage } from "@/lib/schemas";
 import {
   buildProjectExportJson,
   deleteProject,
@@ -53,7 +55,7 @@ import {
   savePreferences,
   saveProject,
 } from "@/lib/storage";
-import { createProjectFromTemplate, type ProjectTemplate } from "@/lib/templates";
+import type { ProjectTemplate } from "@/lib/templates";
 
 const STAGES: Array<{
   id: StudioStage;
@@ -82,16 +84,24 @@ export default function KissaGharStudio() {
   const [hasEnvKey, setHasEnvKey] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>("");
-  const [view, setView] = useState<WorkspaceView>("studio");
+  const [view, setView] = useState<WorkspaceView>("projects");
   const [toolsTab, setToolsTab] = useState<StudioToolsTab>("assets");
   const [stage, setStage] = useState<StudioStage>("script");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [storyText, setStoryText] = useState("");
+  /** Project whose clips should start by themselves when the Generate page opens */
+  const [autoMakeId, setAutoMakeId] = useState<string>();
+  const screenRef = useRef({ view, stage, activeProjectId });
+  useEffect(() => {
+    screenRef.current = { view, stage, activeProjectId };
+  }, [view, stage, activeProjectId]);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [projectModal, setProjectModal] = useState<{
     open: boolean;
     mode: "create" | "edit";
     targetId?: string;
+    template?: ProjectTemplate;
   }>({
     open: false,
     mode: "create",
@@ -158,7 +168,6 @@ export default function KissaGharStudio() {
       const preferredId = loadedPrefs.activeProjectId;
       const found = list.find((p) => p.id === preferredId);
       setActiveProjectId(found ? found.id : list[0]?.id || "");
-      if (list.length === 0) setView("projects");
       setBootProgress(100);
       setBootStatus("Studio ready");
       setHydrated(true);
@@ -288,23 +297,14 @@ export default function KissaGharStudio() {
     setSidebarOpen(false);
   };
 
-  const handleCreateFromTemplate = async (template: ProjectTemplate) => {
-    const project = createProjectFromTemplate(template);
-    await saveProject(project);
-    setProjects((prev) => [project, ...prev]);
-    setActiveProjectId(project.id);
-    handleUpdatePrefs({ ...prefs, activeProjectId: project.id });
-    setStage("script");
-    setView("studio");
-    setSidebarOpen(false);
-    pushToast({
-      kind: "success",
-      title: `Started "${project.title}"`,
-      message: `${project.aspectRatio} • ${STYLE_PRESETS[project.styleBible.preset].label}`,
-    });
+  const handleCreateFromTemplate = (template: ProjectTemplate) => {
+    setProjectModal({ open: true, mode: "create", template });
   };
 
-  const handleSaveProjectModal = async (project: Project) => {
+  const handleSaveProjectModal = async (draft: Project, vaultCast: GlobalCharacter[]) => {
+    const imported: Project["assets"] = [];
+    for (const char of vaultCast) imported.push(await vaultCharacterToAsset(char));
+    const project: Project = { ...draft, assets: [...imported, ...draft.assets] };
     await saveProject(project);
     setProjects((prev) => {
       const exists = prev.some((p) => p.id === project.id);
@@ -319,8 +319,48 @@ export default function KissaGharStudio() {
     pushToast({
       kind: "success",
       title: projectModal.mode === "create" ? "Project created" : "Style Bible updated",
-      message: project.title,
+      message: `${project.title} • ${getStyle(project.styleBible.preset).label}`,
     });
+
+    await addCastArt(project);
+  };
+
+  /** Draws the cast in the chosen style straight away, without holding up the page */
+  const addCastArt = async (project: Project) => {
+    const patches = await prepareCastArt(project, prefs);
+    if (Object.keys(patches).length === 0) return;
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== project.id) return p;
+        const updated = { ...p, assets: p.assets.map((a) => ({ ...a, ...patches[a.id] })) };
+        saveProject(updated).catch(() => {});
+        return updated;
+      })
+    );
+  };
+
+  /** Opens a project made from the story box, ready to draw or already drawing */
+  const handleStoryReady = async (project: Project, { makeClips }: { makeClips: boolean }) => {
+    await saveProject(project);
+    setProjects((prev) => [project, ...prev]);
+    setActiveProjectId(project.id);
+    handleUpdatePrefs({ ...prefs, activeProjectId: project.id });
+    setAutoMakeId(makeClips ? project.id : undefined);
+    setStage(makeClips ? "generate" : "script");
+    setView("studio");
+    setStoryText("");
+    pushToast({
+      kind: "success",
+      title: `${project.title} is ready to film`,
+      message: `${project.scenes.length} shots in ${getStyle(project.styleBible.preset).label} style.${makeClips ? " The clips are being made now." : ""}`,
+    });
+    await addCastArt(project);
+  };
+
+  const handleAutoFinished = (projectId: string) => {
+    // Only move on if the user is still watching this page
+    const now = screenRef.current;
+    if (now.view === "studio" && now.stage === "generate" && now.activeProjectId === projectId) setStage("preview");
   };
 
   const handleDuplicateProject = async (projectId: string) => {
@@ -463,9 +503,9 @@ export default function KissaGharStudio() {
   const nextStage = stageIndex < STAGES.length - 1 ? STAGES[stageIndex + 1] : null;
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between bg-[#0b0a1b]">
+    <div className="flex h-full flex-col bg-[#0b0a1b]">
       {/* Top: Brand + Navigation */}
-      <div className="space-y-5 p-4">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 short:space-y-2.5 short:px-3 short:py-2.5">
         <div className="flex items-center justify-between gap-2">
           <button
             onClick={() => {
@@ -493,7 +533,7 @@ export default function KissaGharStudio() {
               setView("projects");
               setSidebarOpen(false);
             }}
-            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition ${
+            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition short:py-1.5 ${
               view === "projects"
                 ? "bg-[#fcac20]/15 text-[#fcac20] ring-1 ring-[#fcac20]/30"
                 : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
@@ -510,11 +550,11 @@ export default function KissaGharStudio() {
         </div>
 
         {/* Workflow Steps */}
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 short:space-y-1">
           <p className="px-2.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-indigo-200/40">
             Workflow
           </p>
-          <nav className="space-y-1">
+          <nav className="space-y-1 short:space-y-0.5">
             {STAGES.map(({ id, step, label, icon: Icon }) => {
               const active = view === "studio" && stage === id;
               const meta = stageMeta[id];
@@ -536,14 +576,14 @@ export default function KissaGharStudio() {
                     setStage(id);
                     setSidebarOpen(false);
                   }}
-                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition ${
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition short:gap-2 short:py-1 short:pr-2 ${
                     active
                       ? "bg-[#fcac20] text-[#141130] shadow-md shadow-[#fcac20]/20"
                       : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
                   }`}
                 >
                   <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ${
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold short:h-5 short:w-5 ${
                       active
                         ? "bg-[#141130]/15 text-[#141130]"
                         : meta.done
@@ -557,13 +597,13 @@ export default function KissaGharStudio() {
                       step
                     )}
                   </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5 text-xs font-semibold leading-tight">
-                      <Icon className="h-3 w-3 shrink-0 opacity-80" />
+                  <span className="min-w-0 flex-1 short:flex short:items-center short:justify-between short:gap-1.5">
+                    <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold leading-tight short:shrink-0">
+                      <Icon className="h-3 w-3 shrink-0 opacity-80 short:hidden" />
                       <span className="truncate">{label}</span>
                     </span>
                     <span
-                      className={`mt-0.5 block truncate text-[10px] ${
+                      className={`mt-0.5 block truncate text-[10px] short:mt-0 short:text-[9.5px] ${
                         active ? "text-[#141130]/75" : "text-indigo-200/50"
                       }`}
                     >
@@ -577,14 +617,14 @@ export default function KissaGharStudio() {
         </div>
 
         {/* Studio Tools (Full Pages) */}
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 short:space-y-1">
           <p className="px-2.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-indigo-200/40">
             Studio Tools
           </p>
           <div className="space-y-0.5">
             <button
               onClick={() => openTools("assets")}
-              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs transition ${
+              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs transition short:py-1 ${
                 view === "tools" && toolsTab === "assets"
                   ? "bg-[#fcac20]/15 font-semibold text-[#fcac20] ring-1 ring-[#fcac20]/30"
                   : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
@@ -602,7 +642,7 @@ export default function KissaGharStudio() {
             </button>
             <button
               onClick={() => openTools("characters")}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition short:py-1 ${
                 view === "tools" && toolsTab === "characters"
                   ? "bg-[#fcac20]/15 font-semibold text-[#fcac20] ring-1 ring-[#fcac20]/30"
                   : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
@@ -613,7 +653,7 @@ export default function KissaGharStudio() {
             </button>
             <button
               onClick={() => openTools("world")}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition short:py-1 ${
                 view === "tools" && toolsTab === "world"
                   ? "bg-[#fcac20]/15 font-semibold text-[#fcac20] ring-1 ring-[#fcac20]/30"
                   : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
@@ -624,7 +664,7 @@ export default function KissaGharStudio() {
             </button>
             <button
               onClick={() => openTools("settings")}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition short:py-1 ${
                 view === "tools" && toolsTab === "settings"
                   ? "bg-[#fcac20]/15 font-semibold text-[#fcac20] ring-1 ring-[#fcac20]/30"
                   : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
@@ -635,7 +675,7 @@ export default function KissaGharStudio() {
             </button>
             <button
               onClick={() => openTools("usage")}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${
+              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition short:py-1 ${
                 view === "tools" && toolsTab === "usage"
                   ? "bg-[#fcac20]/15 font-semibold text-[#fcac20] ring-1 ring-[#fcac20]/30"
                   : "text-indigo-100/80 hover:bg-white/[0.05] hover:text-white"
@@ -649,7 +689,7 @@ export default function KissaGharStudio() {
                 setShortcutsOpen(true);
                 setSidebarOpen(false);
               }}
-              className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs text-indigo-100/80 transition hover:bg-white/[0.05] hover:text-white"
+              className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs text-indigo-100/80 transition short:py-1 hover:bg-white/[0.05] hover:text-white"
             >
               <span className="flex items-center gap-2.5">
                 <Keyboard className="h-4 w-4 text-indigo-200/65" />
@@ -664,7 +704,7 @@ export default function KissaGharStudio() {
       </div>
 
       {/* Bottom: Usage Meter + Easy/Pro Switch + Engine Status */}
-      <div className="space-y-2.5 border-t border-indigo-200/10 p-4">
+      <div className="shrink-0 space-y-2.5 border-t border-indigo-200/10 p-4 short:space-y-1.5 short:p-2.5">
         <UsageMeterCard onClick={() => openTools("usage")} />
 
         {/* Easy vs Pro Mode */}
@@ -675,7 +715,7 @@ export default function KissaGharStudio() {
               <button
                 key={modeVal}
                 onClick={() => handleUpdatePrefs({ ...prefs, uiMode: modeVal })}
-                className={`flex-1 rounded-lg py-1.5 text-[11px] font-semibold capitalize transition ${
+                className={`flex-1 rounded-lg py-1.5 text-[11px] font-semibold capitalize transition short:py-1 ${
                   active
                     ? "bg-[#fcac20]/20 text-[#fcac20] ring-1 ring-[#fcac20]/35"
                     : "text-indigo-200/55 hover:text-white"
@@ -690,10 +730,10 @@ export default function KissaGharStudio() {
         {/* Engine & API Summary */}
         <button
           onClick={() => openTools("settings")}
-          className="flex w-full items-center justify-between rounded-xl border border-indigo-200/10 bg-[#110f26] px-3 py-2.5 text-left transition hover:border-[#fcac20]/40"
+          className="flex w-full items-center justify-between rounded-xl border border-indigo-200/10 bg-[#110f26] px-3 py-2.5 text-left transition hover:border-[#fcac20]/40 short:py-1.5"
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white">
+          <div className="min-w-0 short:flex short:flex-1 short:items-center short:justify-between short:gap-2 short:pr-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white short:shrink-0">
               <span
                 className={`h-2 w-2 rounded-full ${
                   prefs.validationStatus === "invalid"
@@ -707,14 +747,14 @@ export default function KissaGharStudio() {
                 {prefs.generationMode === "free" ? "Free $0 Engine" : "Omni HD Engine"}
               </span>
             </div>
-            <p className="mt-0.5 truncate font-mono text-[9.5px] text-indigo-200/50">
+            <p className="mt-0.5 truncate font-mono text-[9.5px] text-indigo-200/50 short:mt-0">
               {isPro
                 ? prefs.generationMode === "free"
                   ? prefs.textModel
                   : prefs.videoModel
                 : keyConnected
                   ? "API Ready"
-                  : "Click to add API key"}
+                  : "Add API key"}
             </p>
           </div>
           <Film className="h-3.5 w-3.5 shrink-0 text-[#fcac20]/80" />
@@ -724,7 +764,7 @@ export default function KissaGharStudio() {
   );
 
   return (
-    <div className="studio-grid-bg flex h-screen overflow-hidden bg-[#090814] text-[#f4f5fc]">
+    <div className="studio-grid-bg flex h-dvh overflow-hidden bg-[#090814] text-[#f4f5fc]">
       {!splashDone && (
         <BrandSplash
           progress={bootProgress}
@@ -790,15 +830,15 @@ export default function KissaGharStudio() {
                   </span>
                 </div>
               ) : activeProject ? (
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <h2 className="truncate text-sm font-bold text-white sm:text-base">
                     {activeProject.title}
                   </h2>
-                  <span className="hidden rounded-md border border-indigo-200/15 bg-[#121028] px-1.5 py-0.5 font-mono text-[10px] text-indigo-200/80 sm:inline-flex">
+                  <span className="hidden shrink-0 rounded-md border border-indigo-200/15 bg-[#121028] px-1.5 py-0.5 font-mono text-[10px] text-indigo-200/80 sm:inline-flex">
                     {activeProject.aspectRatio}
                   </span>
-                  <span className="hidden rounded-md border border-[#fcac20]/30 bg-[#fcac20]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#fcac20] md:inline-flex">
-                    {STYLE_PRESETS[activeProject.styleBible.preset].label}
+                  <span className="hidden shrink-0 rounded-md border border-[#fcac20]/30 bg-[#fcac20]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#fcac20] md:inline-flex">
+                    {getStyle(activeProject.styleBible.preset).label}
                   </span>
                 </div>
               ) : null}
@@ -876,8 +916,8 @@ export default function KissaGharStudio() {
         </header>
 
         {/* Scrollable Workspace Body */}
-        <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
-          <div className="mx-auto max-w-6xl">
+        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 short:py-4">
+          <div className="mx-auto max-w-6xl 2xl:max-w-[1560px]">
             {hydrated && view === "projects" && (
               <ProjectsHub
                 projects={projects}
@@ -892,6 +932,16 @@ export default function KissaGharStudio() {
                 onDeleteProject={handleDeleteProjectById}
                 onImportClick={() => importRef.current?.click()}
                 onLoadDemo={handleLoadDemoProject}
+                storyBox={
+                  <StoryBox
+                    text={storyText}
+                    onTextChange={setStoryText}
+                    prefs={prefs}
+                    keyConnected={keyConnected && prefs.validationStatus !== "invalid"}
+                    onOpenSettings={() => openTools("settings")}
+                    onProjectReady={handleStoryReady}
+                  />
+                }
               />
             )}
 
@@ -935,6 +985,9 @@ export default function KissaGharStudio() {
                     prefs={prefs}
                     onUpdateProject={handleUpdateProject}
                     onNextStage={() => setStage("preview")}
+                    autoStart={autoMakeId === activeProject.id}
+                    onAutoStarted={() => setAutoMakeId(undefined)}
+                    onAutoFinished={() => handleAutoFinished(activeProject.id)}
                   />
                 )}
 
@@ -952,8 +1005,8 @@ export default function KissaGharStudio() {
 
         {/* Guided Bottom Action Bar (Studio Stages Only) */}
         {hydrated && view === "studio" && activeProject && (
-          <div className="shrink-0 border-t border-indigo-200/10 bg-[#0d0b1f]/95 px-4 py-2.5 backdrop-blur sm:px-6">
-            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+          <div className="shrink-0 border-t border-indigo-200/10 bg-[#0d0b1f]/95 px-4 py-2.5 backdrop-blur sm:px-6 short:py-1.5">
+            <div className="mx-auto flex max-w-6xl items-center 2xl:max-w-[1560px] justify-between gap-3">
               <button
                 onClick={() => (prevStage ? setStage(prevStage.id) : setView("projects"))}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-indigo-200/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-indigo-100/85 transition hover:bg-white/10"
@@ -1042,12 +1095,13 @@ export default function KissaGharStudio() {
       <ProjectModal
         key={
           projectModal.open
-            ? `project-${projectModal.mode}-${modalTargetProject?.id ?? "new"}`
+            ? `project-${projectModal.mode}-${modalTargetProject?.id ?? projectModal.template?.id ?? "new"}`
             : "project-closed"
         }
         open={projectModal.open}
         mode={projectModal.mode}
         initial={modalTargetProject}
+        template={projectModal.template}
         onClose={() => setProjectModal({ open: false, mode: "create" })}
         onSave={handleSaveProjectModal}
       />

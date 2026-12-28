@@ -116,7 +116,7 @@ export function StudioSettingsPage({
               >
                 <p className="text-xs font-bold">Free Tier ($0)</p>
                 <p className="mt-1 text-[10.5px] leading-snug text-indigo-200/60">
-                  Gemini Flash + SVG/Canvas WebM Renderer + Free TTS. No billing required.
+                  Gemini Flash writes and directs, your computer draws the clips, free voices. No billing required.
                 </p>
               </button>
               <button
@@ -226,7 +226,7 @@ export function StudioSettingsPage({
 
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-indigo-100">
-              Text / Script / SVG Model
+              Text / Script / Directing Model
             </span>
             <select
               value={TEXT_MODEL_OPTIONS.some((m) => m.id === draft.textModel) ? draft.textModel : "__custom__"}

@@ -14,15 +14,14 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { apiFetch } from "@/lib/api";
-import { buildStyleSummary, TTS_VOICE_OPTIONS } from "@/lib/constants";
-import { base64ToBlob, fileToDataUrl, triggerDownload, uid } from "@/lib/media";
+import { assetToVaultCharacter, createAssetArt, vaultCharacterToAsset } from "@/lib/cast";
+import { getStyle, TTS_VOICE_OPTIONS } from "@/lib/constants";
+import { fileToDataUrl, triggerDownload, uid } from "@/lib/media";
 import type {
   AssetCategory,
   GlobalCharacter,
   Project,
   ProjectAsset,
-  SitcomRigId,
   StudioPreferences,
 } from "@/lib/schemas";
 import {
@@ -53,10 +52,12 @@ export function AssetThumb({
   asset,
   className = "h-24 w-full object-cover",
 }: {
-  asset: { id: string; name: string; hasBlob: boolean; previewUrl?: string };
+  asset: { id: string; name: string; hasBlob: boolean; previewUrl?: string; artUpdatedAt?: number };
   className?: string;
 }) {
   const [blobEntry, setBlobEntry] = useState<{ id: string; url: string } | undefined>(undefined);
+
+  const version = `${asset.id}:${asset.artUpdatedAt ?? 0}`;
 
   useEffect(() => {
     if (!asset.hasBlob) return;
@@ -66,17 +67,17 @@ export function AssetThumb({
     getBlob(assetBlobKey(asset.id)).then((blob) => {
       if (!active || !blob) return;
       objectUrl = URL.createObjectURL(blob);
-      setBlobEntry({ id: asset.id, url: objectUrl });
+      setBlobEntry({ id: version, url: objectUrl });
     });
 
     return () => {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [asset.id, asset.hasBlob]);
+  }, [asset.id, asset.hasBlob, version]);
 
   const url = asset.hasBlob
-    ? blobEntry?.id === asset.id
+    ? blobEntry?.id === version
       ? blobEntry.url
       : undefined
     : asset.previewUrl;
@@ -142,8 +143,6 @@ export function AssetLibraryDrawer({
   const [description, setDescription] = useState("");
   const [generating, setGenerating] = useState(false);
 
-  const isSitcomProject = project.styleBible.preset === "office-sitcom";
-
   // Global Character Vault State
   const [vaultChars, setVaultChars] = useState<GlobalCharacter[]>([]);
   const [vaultName, setVaultName] = useState("");
@@ -153,7 +152,6 @@ export function AssetLibraryDrawer({
   const [vaultPersonality, setVaultPersonality] = useState("");
   const [vaultCatchphrases, setVaultCatchphrases] = useState("");
   const [vaultVoice, setVaultVoice] = useState("Kore");
-  const [vaultRig, setVaultRig] = useState<SitcomRigId | "">("");
   const [vaultSaving, setVaultSaving] = useState(false);
   const vaultFileRef = useRef<HTMLInputElement>(null);
   const vaultImportRef = useRef<HTMLInputElement>(null);
@@ -208,43 +206,26 @@ export function AssetLibraryDrawer({
 
     setGenerating(true);
     try {
-      const res = await apiFetch<{ base64: string; mimeType: string; isFreeSvg?: boolean }>(
-        "/api/assets/generate",
-        {
-          apiKey: prefs.apiKey,
-          body: {
-            name: name.trim(),
-            category,
-            description: description.trim(),
-            styleSummary: buildStyleSummary(project),
-            aspectRatio: category === "character" ? "16:9" : project.aspectRatio,
-            mode: prefs.generationMode,
-            textModel: prefs.textModel,
-            imageModel: prefs.imageModel,
-          },
-        }
-      );
-
-      if (!res.ok || !res.data?.base64) {
-        pushToast({
-          kind: "error",
-          title: res.error?.title || "Asset generation failed",
-          message: res.error?.message,
-        });
-        return;
-      }
-
+      const art = await createAssetArt({
+        name: name.trim(),
+        category,
+        description: description.trim(),
+        styleBible: project.styleBible,
+        aspectRatio: project.aspectRatio,
+        prefs,
+      });
       const id = uid("asset");
-      const blob = base64ToBlob(res.data.base64, res.data.mimeType);
-      await saveBlob(assetBlobKey(id), blob, res.data.mimeType);
+      await saveBlob(assetBlobKey(id), art.blob, art.mimeType);
 
       const newAsset: ProjectAsset = {
         id,
         name: name.trim(),
         category,
         description: description.trim(),
-        mimeType: res.data.mimeType,
+        mimeType: art.mimeType,
         hasBlob: true,
+        artStyle: art.artStyle,
+        artSource: art.artSource,
         createdAt: Date.now(),
       };
 
@@ -253,8 +234,14 @@ export function AssetLibraryDrawer({
       setDescription("");
       pushToast({
         kind: "success",
-        title: `Generated ${category} sheet`,
-        message: `"${newAsset.name}" saved to studio-data/media/assets/`,
+        title: `${newAsset.name} is ready`,
+        message: `${getStyle(project.styleBible.preset).label} style`,
+      });
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        title: "Artwork not created",
+        message: err instanceof Error ? err.message : "Please try again.",
       });
     } finally {
       setGenerating(false);
@@ -262,43 +249,14 @@ export function AssetLibraryDrawer({
   };
 
   const handleSaveAssetToVault = async (asset: ProjectAsset) => {
-    const id = uid("char");
-    let hasBlob = false;
-    if (asset.hasBlob) {
-      const blob = await getBlob(assetBlobKey(asset.id));
-      if (blob) {
-        await saveBlob(vaultBlobKey(id), blob, blob.type || asset.mimeType);
-        hasBlob = true;
-      }
-    }
-
-    const newChar: GlobalCharacter = {
-      id,
-      name: asset.name,
-      role: asset.category === "character" ? "Saved Character" : asset.category,
-      appearance: asset.description,
-      outfit: "",
-      personality: "",
-      catchphrases: "",
-      defaultVoice: asset.defaultVoice || prefs.ttsVoice || "Kore",
-      sitcomRig: asset.name.toLowerCase().includes("lala")
-        ? "lalaji"
-        : asset.name.toLowerCase().includes("doom")
-          ? "doom"
-          : undefined,
-      mimeType: asset.mimeType,
-      hasBlob,
-      previewUrl: !hasBlob ? asset.previewUrl : undefined,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
+    const newChar = await assetToVaultCharacter(asset, prefs.ttsVoice);
 
     await saveVaultCharacter(newChar);
     setVaultChars((prev) => [newChar, ...prev]);
     pushToast({
       kind: "success",
       title: `Saved "${asset.name}" to Character Vault`,
-      message: "Available across ALL projects forever in studio-data/vault/!",
+      message: "Pick it in the Cast list of any new project.",
     });
   };
 
@@ -326,7 +284,8 @@ export function AssetLibraryDrawer({
     try {
       const id = uid("char");
       let hasBlob = false;
-      let mimeType = "image/svg+xml";
+      let mimeType = "image/png";
+      let art: Partial<GlobalCharacter> = {};
 
       const draftDesc = [
         vaultAppearance && `Appearance: ${vaultAppearance}`,
@@ -337,29 +296,23 @@ export function AssetLibraryDrawer({
         .join(". ");
 
       if (withAiImage) {
-        const res = await apiFetch<{ base64: string; mimeType: string }>("/api/assets/generate", {
-          apiKey: prefs.apiKey,
-          body: {
+        try {
+          const made = await createAssetArt({
             name: vaultName.trim(),
             category: "character",
-            description: draftDesc || `${vaultName} animated character portrait`,
-            styleSummary: buildStyleSummary(project),
-            aspectRatio: "1:1",
-            mode: prefs.generationMode,
-            textModel: prefs.textModel,
-            imageModel: prefs.imageModel,
-          },
-        });
-        if (res.ok && res.data?.base64) {
-          const blob = base64ToBlob(res.data.base64, res.data.mimeType);
-          await saveBlob(vaultBlobKey(id), blob, res.data.mimeType);
-          mimeType = res.data.mimeType;
+            description: draftDesc || `${vaultName} animated character`,
+            styleBible: project.styleBible,
+            prefs,
+          });
+          await saveBlob(vaultBlobKey(id), made.blob, made.mimeType);
+          mimeType = made.mimeType;
           hasBlob = true;
-        } else {
+          art = { artStyle: made.artStyle, artSource: made.artSource };
+        } catch (err) {
           pushToast({
             kind: "error",
-            title: "Image generation skipped",
-            message: res.error?.message || "Saved character profile without image.",
+            title: "Saved without a picture",
+            message: err instanceof Error ? err.message : "The artwork could not be created.",
           });
         }
       }
@@ -373,7 +326,7 @@ export function AssetLibraryDrawer({
         personality: vaultPersonality.trim(),
         catchphrases: vaultCatchphrases.trim(),
         defaultVoice: vaultVoice,
-        sitcomRig: vaultRig || undefined,
+        ...art,
         mimeType,
         hasBlob,
         createdAt: Date.now(),
@@ -404,6 +357,8 @@ export function AssetLibraryDrawer({
       ...char,
       hasBlob: true,
       mimeType: file.type || "image/png",
+      artStyle: undefined,
+      artSource: undefined,
       updatedAt: Date.now(),
     };
     await saveVaultCharacter(updated);
@@ -412,34 +367,13 @@ export function AssetLibraryDrawer({
   };
 
   const handleImportCharToProject = async (char: GlobalCharacter) => {
-    const id = uid("asset");
-    let hasBlob = false;
-    if (char.hasBlob) {
-      const blob = await getBlob(vaultBlobKey(char.id));
-      if (blob) {
-        await saveBlob(assetBlobKey(id), blob, blob.type || char.mimeType);
-        hasBlob = true;
-      }
-    }
-
-    const newAsset: ProjectAsset = {
-      id,
-      name: char.name,
-      category: "character",
-      description: buildVaultCharacterDescription(char),
-      mimeType: char.mimeType,
-      hasBlob,
-      previewUrl: !hasBlob ? char.previewUrl : undefined,
-      vaultCharacterId: char.id,
-      defaultVoice: char.defaultVoice,
-      createdAt: Date.now(),
-    };
+    const newAsset = await vaultCharacterToAsset(char);
 
     onUpdateProject((prev) => ({ ...prev, assets: [newAsset, ...prev.assets] }));
     pushToast({
       kind: "success",
       title: `Added "${char.name}" to ${project.title}`,
-      message: "Full traits & default voice carried over!",
+      message: "Same definition, look and voice.",
     });
   };
 
@@ -569,7 +503,11 @@ export function AssetLibraryDrawer({
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Clothing, colors, traits, proportions, lighting..."
+                  placeholder={
+                    category === "character"
+                      ? "Age and build, skin tone, face, hair style and colour, each piece of clothing with its colour, accessories"
+                      : "Materials, colours, shape, lighting"
+                  }
                   className="w-full rounded-lg border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none"
                 />
                 <div className="flex flex-wrap items-center gap-2">
@@ -580,7 +518,7 @@ export function AssetLibraryDrawer({
                     className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-400 disabled:opacity-60"
                   >
                     {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                    {prefs.generationMode === "free" ? "Generate Vector ($0)" : "Generate Sheet"}
+                    {prefs.generationMode === "free" ? "Create Art ($0)" : "Create HD Sheet (paid)"}
                   </button>
                   <button
                     type="button"
@@ -599,7 +537,7 @@ export function AssetLibraryDrawer({
                   <ImagePlus className="h-8 w-8 text-zinc-600" />
                   <p className="mt-2 text-sm font-medium text-zinc-300">No project assets yet</p>
                   <p className="mt-1 max-w-xs text-xs text-zinc-500">
-                    Upload portraits, generate vector sheets, or pull reusable characters from the{" "}
+                    Upload pictures, create character sheets, or pull reusable characters from the{" "}
                     <button onClick={() => setTab("vault")} className="text-emerald-400 underline">
                       Character Vault
                     </button>
@@ -743,7 +681,7 @@ export function AssetLibraryDrawer({
                   className="w-full rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500/60 focus:outline-none"
                 />
 
-                <div className={`grid gap-2 ${isSitcomProject ? "grid-cols-2" : "grid-cols-1"}`}>
+                <div className="grid grid-cols-1 gap-2">
                   <select
                     value={vaultVoice}
                     onChange={(e) => setVaultVoice(e.target.value)}
@@ -755,20 +693,6 @@ export function AssetLibraryDrawer({
                       </option>
                     ))}
                   </select>
-                  {isSitcomProject && (
-                    <select
-                      value={vaultRig}
-                      onChange={(e) => setVaultRig(e.target.value as SitcomRigId | "")}
-                      className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100"
-                    >
-                      <option value="">No Sitcom Rig</option>
-                      <option value="lalaji">Rig: Lalaji Boss</option>
-                      <option value="doom">Rig: Mask Doom</option>
-                      <option value="fresher">Rig: Fresher</option>
-                      <option value="senior">Rig: Purana Khiladi</option>
-                      <option value="hr">Rig: HR / Admin</option>
-                    </select>
-                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -824,7 +748,6 @@ export function AssetLibraryDrawer({
                             <p className="truncate text-xs font-semibold text-zinc-100">{char.name}</p>
                             <p className="text-[10px] text-emerald-400">
                               {char.role} • 🔊 {char.defaultVoice}
-                              {char.sitcomRig ? ` • Rig: ${char.sitcomRig}` : ""}
                             </p>
                           </div>
                           <button

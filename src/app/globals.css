@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Laptop windows that are wide enough for the sidebar but not very tall */
+@custom-variant short (@media (min-width: 64rem) and (max-height: 860px));
+
 @theme inline {
   --color-background: #090814;
   --color-foreground: #f4f5fc;

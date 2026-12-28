@@ -12,8 +12,16 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { toInlineImage } from "@/lib/cast";
+import {
+  composeKeyframePrompt,
+  composeVideoPrompt,
+  getReferenceAssets,
+  getSceneCast,
+  MAX_REFERENCES,
+} from "@/lib/consistency";
 import { buildStyleSummary } from "@/lib/constants";
-import { extractLastFrameFromVideo, fileToDataUrl, nowMs, uid } from "@/lib/media";
+import { base64ToBlob, extractLastFrameFromVideo, fileToDataUrl, nowMs, uid } from "@/lib/media";
 import type {
   Project,
   ProjectAsset,
@@ -22,6 +30,7 @@ import type {
 } from "@/lib/schemas";
 import { assetBlobKey, getBlob, saveBlob, takeBlobKey } from "@/lib/storage";
 import { AssetThumb } from "./AssetLibraryDrawer";
+import { CastPanel } from "./CastPanel";
 import { useToast } from "./ToastProvider";
 
 interface Stage2AssetsProps {
@@ -42,6 +51,7 @@ export function Stage2Assets({
   const { pushToast } = useToast();
   const [refiningId, setRefiningId] = useState<string | null>(null);
   const [extractingId, setExtractingId] = useState<string | null>(null);
+  const [paintingFrame, setPaintingFrame] = useState<string | null>(null);
   const uploadSceneIdRef = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -167,15 +177,63 @@ export function Stage2Assets({
     }
   };
 
+  /** Paid: paints the exact opening or closing picture from the locked character sheets. */
+  const handlePaintFrame = async (scene: SceneItem, position: "start" | "end") => {
+    setPaintingFrame(`${scene.id}:${position}`);
+    try {
+      const startAsset = project.assets.find((a) => a.id === scene.startFrameAssetId);
+      const openingFrame =
+        position === "end" && startAsset ? await toInlineImage(startAsset, "start_frame") : undefined;
+      const sheets = await Promise.all(getReferenceAssets(project, scene).map((a) => toInlineImage(a, "reference")));
+      const res = await apiFetch<{ base64: string; mimeType: string }>("/api/assets/keyframe", {
+        apiKey: prefs.apiKey,
+        body: {
+          prompt: composeKeyframePrompt(project, scene, position),
+          position,
+          aspectRatio: project.aspectRatio,
+          references: [openingFrame, ...sheets].filter(Boolean).slice(0, MAX_REFERENCES),
+          imageModel: prefs.imageModel,
+        },
+      });
+      if (!res.ok || !res.data?.base64) throw new Error(res.error?.message || "The frame could not be created.");
+      const id = uid("asset");
+      const { base64, mimeType } = res.data;
+      await saveBlob(assetBlobKey(id), base64ToBlob(base64, mimeType), mimeType);
+      const frame: ProjectAsset = {
+        id,
+        name: `S${scene.order + 1} ${position === "start" ? "Opening" : "Closing"} Frame`,
+        category: "frame",
+        description: `${position === "start" ? "Opening" : "Closing"} frame of Scene ${scene.order + 1}: ${scene.title}`,
+        mimeType,
+        hasBlob: true,
+        artStyle: project.styleBible.preset,
+        artSource: "ai",
+        createdAt: nowMs(),
+      };
+      onUpdateProject((prev) => ({
+        ...prev,
+        assets: [frame, ...prev.assets],
+        scenes: prev.scenes.map((s) =>
+          s.id === scene.id ? { ...s, [position === "start" ? "startFrameAssetId" : "endFrameAssetId"]: id } : s
+        ),
+      }));
+      pushToast({ kind: "success", title: `${frame.name} created` });
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        title: "Frame not created",
+        message: err instanceof Error ? err.message : "Please try again.",
+      });
+    } finally {
+      setPaintingFrame(null);
+    }
+  };
+
   const handleRefinePrompt = async (scene: SceneItem) => {
     setRefiningId(scene.id);
     try {
-      const linkedAssets = project.assets.filter(
-        (a) =>
-          scene.referenceAssetIds.includes(a.id) ||
-          a.id === scene.startFrameAssetId ||
-          a.id === scene.endFrameAssetId
-      );
+      const { characters, others } = getSceneCast(project, scene);
+      const linkedAssets = [...characters, ...others];
 
       const res = await apiFetch<{ refinedPrompt: string }>("/api/refine", {
         apiKey: prefs.apiKey,
@@ -187,6 +245,8 @@ export function Stage2Assets({
             cameraPrompt: scene.cameraPrompt,
             audioPrompt: scene.audioPrompt,
             voiceover: scene.voiceover,
+            speaker: scene.speaker,
+            actionBeats: scene.actionBeats ?? [],
           },
           styleSummary: buildStyleSummary(project),
           characters: linkedAssets.map((a) => ({
@@ -238,11 +298,10 @@ export function Stage2Assets({
           </div>
           <div>
             <h2 className="text-sm font-semibold text-zinc-100">
-              Asset Assignment & Shot Continuity
+              Cast, References & Shot Continuity
             </h2>
             <p className="text-xs text-zinc-400">
-              Link up to <strong>6 reference images</strong> per shot, optional start/end frames, and
-              cinematic prompt refinement.
+              Characters named in a scene are attached automatically with their exact definition.
             </p>
           </div>
         </div>
@@ -264,6 +323,13 @@ export function Stage2Assets({
         </div>
       </section>
 
+      <CastPanel
+        project={project}
+        prefs={prefs}
+        onUpdateProject={onUpdateProject}
+        onOpenAssetLibrary={onOpenAssetLibrary}
+      />
+
       {orderedScenes.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/15 py-16 text-center text-sm text-zinc-500">
           Add or generate scenes in Stage 1 first to assign references and refine prompts.
@@ -274,6 +340,25 @@ export function Stage2Assets({
             const prevScene = idx > 0 ? orderedScenes[idx - 1] : undefined;
             const startAsset = project.assets.find((a) => a.id === scene.startFrameAssetId);
             const endAsset = project.assets.find((a) => a.id === scene.endFrameAssetId);
+            const cast = getSceneCast(project, scene);
+            const inShot = [...cast.characters, ...cast.others].map((a) => a.id);
+            const frameButton = (position: "start" | "end") =>
+              prefs.generationMode === "omni" && (
+                <button
+                  type="button"
+                  onClick={() => handlePaintFrame(scene, position)}
+                  disabled={paintingFrame !== null}
+                  title="Paid: paints this exact frame from your character sheets"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[11px] font-medium text-zinc-200 hover:bg-white/10 disabled:opacity-50"
+                >
+                  {paintingFrame === `${scene.id}:${position}` ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3 w-3 text-amber-400" />
+                  )}
+                  Create
+                </button>
+              );
 
             return (
               <article
@@ -344,10 +429,10 @@ export function Stage2Assets({
                 <div className="mt-4 space-y-2">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-medium text-zinc-400">
-                      Reference Images ({scene.referenceAssetIds.length}/6 attached)
+                      In this shot ({inShot.length})
                     </span>
-                    <span className="text-zinc-600">
-                      Click to toggle character/location consistency
+                    <span className="text-zinc-500">
+                      &ldquo;Auto&rdquo; means the scene text names it. Click to add others.
                     </span>
                   </div>
 
@@ -361,7 +446,8 @@ export function Stage2Assets({
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {project.assets.map((asset) => {
-                        const selected = scene.referenceAssetIds.includes(asset.id);
+                        const linked = scene.referenceAssetIds.includes(asset.id);
+                        const selected = linked || inShot.includes(asset.id);
                         return (
                           <button
                             key={asset.id}
@@ -380,7 +466,9 @@ export function Stage2Assets({
                               <p className="max-w-[110px] truncate text-[11px] font-medium">
                                 {asset.name}
                               </p>
-                              <p className="text-[9px] uppercase text-zinc-500">{asset.category}</p>
+                              <p className="text-[10px] text-zinc-500">
+                                {selected && !linked ? "Auto" : asset.category}
+                              </p>
                             </div>
                             {selected && (
                               <span className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber-500 text-zinc-950">
@@ -427,6 +515,7 @@ export function Stage2Assets({
                         </select>
                       </div>
                     </div>
+                    {frameButton("start")}
                     {startAsset && (
                       <button
                         onClick={() => setKeyframe(scene.id, "startFrameAssetId", undefined)}
@@ -468,6 +557,7 @@ export function Stage2Assets({
                         </select>
                       </div>
                     </div>
+                    {frameButton("end")}
                     {endAsset && (
                       <button
                         onClick={() => setKeyframe(scene.id, "endFrameAssetId", undefined)}
@@ -517,6 +607,14 @@ export function Stage2Assets({
                     }
                     className="w-full rounded-lg border border-white/10 bg-zinc-950 px-3 py-2 text-xs leading-relaxed text-zinc-200 focus:border-amber-500/60 focus:outline-none"
                   />
+                  <details className="text-[11px] text-zinc-400">
+                    <summary className="cursor-pointer hover:text-zinc-200">
+                      See everything that is sent, including the locked characters and style
+                    </summary>
+                    <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-white/10 bg-zinc-950 p-3 font-sans leading-relaxed text-zinc-300">
+                      {composeVideoPrompt(project, scene)}
+                    </pre>
+                  </details>
                 </div>
               </article>
             );

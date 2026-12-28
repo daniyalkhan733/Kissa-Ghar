@@ -20,9 +20,8 @@ import {
   VolumeX,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { ASPECT_RATIO_META } from "@/lib/constants";
 import { estimateVideoCost, formatUsd, getProjectDurationSec } from "@/lib/cost";
-import { exportFullVideo, type CaptionStyle } from "@/lib/exportFullVideo";
+import { exportFullVideo, getActiveWordIndex, getExportSize, type CaptionStyle } from "@/lib/exportFullVideo";
 import {
   buildFfmpegOneLiner,
   buildProjectZipBundle,
@@ -89,6 +88,21 @@ export function Stage4Preview({
     : undefined;
 
   const totalDuration = getProjectDurationSec(project);
+  const [exportWidth, exportHeight] = getExportSize(project);
+
+  // Caption preview follows the same word timing as the export
+  const [clock, setClock] = useState({ takeId: "", sec: 0 });
+  const captionWords = (activeScene?.voiceover ?? "").trim().split(/\s+/).filter(Boolean);
+  const activeWord = activeTake
+    ? getActiveWordIndex(
+        activeScene?.voiceover ?? "",
+        activeTake.wordTimings,
+        clock.takeId === activeTake.id ? clock.sec : 0,
+        activeTake.durationSec
+      )
+    : 0;
+  const captionWindow = project.aspectRatio === "9:16" ? 3 : 4;
+  const captionStart = Math.floor(activeWord / captionWindow) * captionWindow;
 
   const activeTakeId = activeTake?.id;
   const activeTakeHasBlob = Boolean(activeTake?.hasVideoBlob);
@@ -168,6 +182,7 @@ export function Stage4Preview({
   const handleVideoTimeUpdate = () => {
     const v = videoRef.current;
     if (!v || !activeScene || !activeTake) return;
+    setClock({ takeId: activeTake.id, sec: v.currentTime });
     const maxEnd = activeScene.trimEndSec ?? activeTake.durationSec;
     if (v.currentTime >= maxEnd) {
       v.pause();
@@ -240,11 +255,12 @@ export function Stage4Preview({
       });
       triggerDownload(result.blob, `${safeFilename(project.title)}-final.${result.ext}`);
       pushToast({
-        kind: result.fellBackToWebm ? "info" : "success",
+        kind: result.ext === format ? "success" : "info",
         title: `Full video exported (.${result.ext.toUpperCase()})`,
-        message: result.fellBackToWebm
-          ? "Downloaded complete stitched WebM (MP4 encoder was unavailable offline)."
-          : `All scenes stitched${burnSubs ? " with burned-in captions" : ""}${result.nativeMp4 ? " (native fast H.264)" : ""} and ready to post!`,
+        message:
+          result.ext === format
+            ? `${result.width}×${result.height}, ${result.durationSec.toFixed(1)}s${burnSubs ? ", captions included" : ""}.`
+            : `This browser cannot make .${format.toUpperCase()}, so a .${result.ext.toUpperCase()} was saved instead.`,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not stitch video.";
@@ -326,6 +342,17 @@ export function Stage4Preview({
       return;
     }
 
+    const failTake = (sceneId: string, takeId: string, error: string) =>
+      onUpdateProject((prev) => ({
+        ...prev,
+        scenes: prev.scenes.map((s) =>
+          s.id === sceneId
+            ? { ...s, takes: s.takes.map((t) => (t.id === takeId ? { ...t, status: "failed" as const, error } : t)) }
+            : s
+        ),
+      }));
+    let finished = 0;
+
     setUpscaling(true);
     try {
       for (const scene of upscaleCandidates) {
@@ -406,7 +433,9 @@ export function Stage4Preview({
             }
           }
 
-          if (videoBase64) {
+          if (!videoBase64) {
+            failTake(scene.id, takeId, "The upscale did not return a video. The original take is still selected.");
+          } else {
             const blob = base64ToBlob(videoBase64, mimeType);
             await saveBlob(takeBlobKey(takeId), blob, mimeType);
             onUpdateProject((prev) => ({
@@ -445,21 +474,23 @@ export function Stage4Preview({
                   : s
               ),
             }));
+            finished += 1;
           }
+        } else {
+          failTake(scene.id, takeId, res.error?.message || "Upscale request failed.");
         }
       }
-      pushToast({ kind: "success", title: `Batch upscale to ${upscaleTarget} finished` });
+      pushToast({
+        kind: finished === upscaleCandidates.length ? "success" : "error",
+        title: `${finished} of ${upscaleCandidates.length} takes upscaled to ${upscaleTarget}`,
+      });
     } finally {
       setUpscaling(false);
     }
   };
 
-  const previewFrameClass =
-    project.aspectRatio === "9:16"
-      ? "aspect-[9/16] max-h-[430px]"
-      : project.aspectRatio === "1:1"
-        ? "aspect-square max-h-[400px]"
-        : "aspect-video max-h-[400px] w-full max-w-3xl";
+  // As big as the window allows while the play buttons stay in view
+  const previewShape = { "9:16": 9 / 16, "1:1": 1, "16:9": 16 / 9 }[project.aspectRatio];
 
   return (
     <div className="space-y-6">
@@ -479,10 +510,14 @@ export function Stage4Preview({
       />
 
       {/* Preview Stage */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#0c0c10] p-5 lg:col-span-2">
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:max-xl:gap-4 2xl:grid-cols-[minmax(0,1fr)_24rem]">
+        <div className="flex min-w-0 flex-col items-center rounded-2xl border border-white/10 bg-[#0c0c10] p-4 sm:p-5 lg:sticky lg:top-0 lg:self-start">
           <div
-            className={`relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black shadow-2xl ${previewFrameClass}`}
+            className="relative flex w-full items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black shadow-2xl"
+            style={{
+              aspectRatio: previewShape,
+              maxWidth: `calc(clamp(18rem, 100dvh - 16rem, 40rem) * ${previewShape})`,
+            }}
           >
             {activeTake?.hasVideoBlob && activeMediaUrl ? (
               <video
@@ -506,8 +541,8 @@ export function Stage4Preview({
               </p>
             )}
 
-            {/* Top comedic pill banner (Office Sitcom Mode only) */}
-            {project.styleBible.preset === "office-sitcom" && activeScene?.topBanner && (
+            {/* Top pill banner */}
+            {activeScene?.topBanner && (
               <div className="pointer-events-none absolute inset-x-4 top-10 flex justify-center">
                 <span className="rounded-full border-2 border-white/85 bg-emerald-600 px-3.5 py-1 text-[11px] font-extrabold tracking-wide text-white shadow-lg">
                   {activeScene.topBanner}
@@ -515,8 +550,8 @@ export function Stage4Preview({
               </div>
             )}
 
-            {/* Optional dark HUD gag card overlay (Office Sitcom Mode only) */}
-            {project.styleBible.preset === "office-sitcom" && activeScene?.hudCard?.title && (
+            {/* On-screen card, such as a phone or computer message */}
+            {activeScene?.hudCard?.title && (
               <div className="pointer-events-none absolute inset-x-5 bottom-24 rounded-xl border border-sky-400/50 bg-[#141a24]/90 px-3 py-2 shadow-xl backdrop-blur">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[9px] font-bold uppercase text-sky-400">
@@ -549,17 +584,14 @@ export function Stage4Preview({
               >
                 {captionStyle === "karaoke" ? (
                   <>
-                    {activeScene.voiceover
-                      .split(/\s+/)
-                      .slice(0, 4)
-                      .map((w, idx) => (
-                        <span
-                          key={idx}
-                          className={idx === 1 ? "mx-0.5 text-[#FFD000]" : "mx-0.5 text-white"}
-                        >
-                          {w}
-                        </span>
-                      ))}
+                    {captionWords.slice(captionStart, captionStart + captionWindow).map((w, idx) => (
+                      <span
+                        key={captionStart + idx}
+                        className={captionStart + idx === activeWord ? "mx-0.5 text-[#FFD000]" : "mx-0.5 text-white"}
+                      >
+                        {w}
+                      </span>
+                    ))}
                   </>
                 ) : (
                   activeScene.voiceover
@@ -568,7 +600,7 @@ export function Stage4Preview({
             )}
 
             {activeScene && (
-              <div className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/70 px-2.5 py-0.5 font-mono text-[10px] text-amber-300 backdrop-blur">
+              <div className="pointer-events-none absolute left-3 top-3 max-w-[calc(100%-1.5rem)] truncate rounded-full bg-black/70 px-2.5 py-0.5 font-mono text-[10px] text-amber-300 backdrop-blur">
                 Scene {activeIndex + 1}/{orderedScenes.length} • {activeScene.title}
               </div>
             )}
@@ -700,7 +732,7 @@ export function Stage4Preview({
             </label>
 
             {burnSubs && (
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              <div className="grid grid-cols-4 gap-1.5">
                 {(
                   [
                     { id: "karaoke", label: "Karaoke" },
@@ -713,7 +745,7 @@ export function Stage4Preview({
                     key={st.id}
                     type="button"
                     onClick={() => setCaptionStyle(st.id)}
-                    className={`rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                    className={`rounded-md border px-1 py-1 text-[11px] font-medium transition ${
                       captionStyle === st.id
                         ? "border-amber-500/60 bg-amber-500/15 text-amber-200"
                         : "border-white/10 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
@@ -769,7 +801,7 @@ export function Stage4Preview({
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-2 text-[11px] font-medium text-zinc-200 hover:bg-white/10 disabled:opacity-50"
               >
                 <Download className="h-3.5 w-3.5 text-emerald-400" />
-                Fast Full .WebM
+                Full Video .WebM
               </button>
               <button
                 onClick={handleZipExport}
@@ -853,8 +885,7 @@ export function Stage4Preview({
           <p className="text-[10px] leading-relaxed text-zinc-500">
             ZIP includes ready-to-run <code>stitch.sh</code> (macOS/Linux) and{" "}
             <code>stitch.ps1</code> (Windows PowerShell) honoring trims and audio volumes.
-            Aspect: {ASPECT_RATIO_META[project.aspectRatio].width}×
-            {ASPECT_RATIO_META[project.aspectRatio].height}.
+            Export size: {exportWidth}×{exportHeight}, 24 fps.
           </p>
         </aside>
       </section>

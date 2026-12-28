@@ -1,47 +1,81 @@
 "use client";
 
-import React, { useState } from "react";
-import { Sparkles, X } from "lucide-react";
-import { ASPECT_RATIO_META, STYLE_PRESETS } from "@/lib/constants";
+import React, { useEffect, useState } from "react";
+import { Check, Plus, Sparkles, Trash2, Users, X } from "lucide-react";
+import { scoreCharacterDetail } from "@/lib/avatar";
+import { pickVoice } from "@/lib/consistency";
+import { ASPECT_RATIO_META, getStyle, STYLE_PRESETS } from "@/lib/constants";
 import { uid } from "@/lib/media";
-import type { AspectRatio, Project, StylePreset } from "@/lib/schemas";
+import type { AspectRatio, GlobalCharacter, Project, ProjectAsset, StylePreset } from "@/lib/schemas";
+import { loadVaultCharacters } from "@/lib/storage";
+import type { ProjectTemplate } from "@/lib/templates";
+import { StylePicker } from "./StylePicker";
 
 interface ProjectModalProps {
   open: boolean;
   mode: "create" | "edit";
   initial?: Project;
+  /** Starting values when a template was picked */
+  template?: ProjectTemplate;
   onClose: () => void;
-  onSave: (project: Project) => void;
+  /** Vault characters are copied into the project by the caller */
+  onSave: (project: Project, vaultCast: GlobalCharacter[]) => void;
+}
+
+interface NewCharacter {
+  key: string;
+  name: string;
+  description: string;
 }
 
 export function ProjectModal({
   open,
   mode,
   initial,
+  template,
   onClose,
   onSave,
 }: ProjectModalProps) {
   const editing = mode === "edit" && Boolean(initial);
-  const [title, setTitle] = useState(editing ? initial!.title : "");
-  const [description, setDescription] = useState(editing ? initial!.description : "");
+  const blankTemplate = !template || template.id === "tpl-blank";
+  const startPreset: StylePreset = editing ? initial!.styleBible.preset : template?.preset ?? "pixar-3d";
+  const [title, setTitle] = useState(editing ? initial!.title : blankTemplate ? "" : template!.title);
+  const [description, setDescription] = useState(
+    editing ? initial!.description : template?.defaultIdea ?? ""
+  );
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>(
-    editing ? initial!.aspectRatio : "9:16"
+    editing ? initial!.aspectRatio : template?.aspectRatio ?? "9:16"
   );
-  const [preset, setPreset] = useState<StylePreset>(
-    editing ? initial!.styleBible.preset : "pixar-3d"
-  );
+  const [preset, setPreset] = useState<StylePreset>(startPreset);
   const [customStyle, setCustomStyle] = useState(
     editing ? initial!.styleBible.customStyle || "" : ""
   );
   const [palette, setPalette] = useState(
-    editing ? initial!.styleBible.palette : STYLE_PRESETS["pixar-3d"].palette
+    editing ? initial!.styleBible.palette : getStyle(startPreset).palette
   );
   const [lighting, setLighting] = useState(
-    editing ? initial!.styleBible.lighting : STYLE_PRESETS["pixar-3d"].lighting
+    editing ? initial!.styleBible.lighting : getStyle(startPreset).lighting
   );
   const [tone, setTone] = useState(
-    editing ? initial!.styleBible.tone : "Warm, cinematic, wondrous"
+    editing ? initial!.styleBible.tone : template?.tone ?? "Warm, cinematic, wondrous"
   );
+
+  // Cast chosen up front, so every scene of a new project starts from defined characters
+  const [vault, setVault] = useState<GlobalCharacter[]>([]);
+  const [castIds, setCastIds] = useState<string[]>([]);
+  const [newCast, setNewCast] = useState<NewCharacter[]>([]);
+  const creating = open && mode === "create";
+
+  useEffect(() => {
+    if (!creating) return;
+    let active = true;
+    loadVaultCharacters()
+      .then((list) => active && setVault(list))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [creating]);
 
   if (!open) return null;
 
@@ -75,14 +109,32 @@ export function ProjectModal({
           tone: tone.trim(),
         },
         updatedAt: now,
-      });
+      }, []);
     } else {
+      const cast = vault.filter((c) => castIds.includes(c.id));
+      const taken = cast.map((c) => c.defaultVoice);
+      const assets: ProjectAsset[] = newCast
+        .filter((c) => c.name.trim())
+        .map((c) => {
+          const defaultVoice = pickVoice(c.name, c.description, taken);
+          taken.push(defaultVoice);
+          return {
+            id: uid("asset"),
+            name: c.name.trim(),
+            category: "character" as const,
+            description: c.description.trim(),
+            mimeType: "image/png",
+            hasBlob: false,
+            defaultVoice,
+            createdAt: now,
+          };
+        });
       onSave({
         id: uid("proj"),
         title: title.trim(),
         description: description.trim(),
         idea: description.trim(),
-        targetDurationSec: 30,
+        targetDurationSec: template?.targetDurationSec ?? 30,
         platform,
         aspectRatio,
         styleBible: {
@@ -93,12 +145,12 @@ export function ProjectModal({
           tone: tone.trim(),
         },
         transition: "cut",
-        assets: [],
+        assets,
         scenes: [],
         spendLedger: [],
         createdAt: now,
         updatedAt: now,
-      });
+      }, cast);
     }
     onClose();
   };
@@ -108,7 +160,7 @@ export function ProjectModal({
       <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} />
       <form
         onSubmit={handleSubmit}
-        className="relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-indigo-200/10 bg-[#0e0c21] shadow-2xl"
+        className="relative z-10 flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-indigo-200/10 bg-[#0e0c21] shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-indigo-200/10 px-6 py-4">
           <div className="flex items-center gap-2.5">
@@ -120,7 +172,7 @@ export function ProjectModal({
                 {mode === "edit" ? "Project & Style Bible" : "New Story Project"}
               </h2>
               <p className="text-xs text-zinc-400">
-                Global visual rules stay locked across every generated shot
+                The style and cast you choose here are used in every shot
               </p>
             </div>
           </div>
@@ -183,28 +235,96 @@ export function ProjectModal({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <span className="text-xs font-medium text-zinc-300">Art Style Preset</span>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {(Object.keys(STYLE_PRESETS) as StylePreset[]).map((key) => {
-                const active = preset === key;
+          <div className="space-y-2">
+            <span className="text-xs font-medium text-zinc-300">Animation Style</span>
+            <StylePicker value={preset} onChange={handlePresetChange} />
+          </div>
+
+          {mode === "create" && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-zinc-300">Cast</span>
+                <button
+                  type="button"
+                  onClick={() => setNewCast((prev) => [...prev, { key: uid("new"), name: "", description: "" }])}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-white/10"
+                >
+                  <Plus className="h-3 w-3" />
+                  New character
+                </button>
+              </div>
+              <p className="text-[11px] text-zinc-400">
+                Characters keep the same face, hair and clothes in every scene. You can also leave this empty and
+                let the script create the cast.
+              </p>
+
+              {vault.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {vault.map((char) => {
+                    const picked = castIds.includes(char.id);
+                    return (
+                      <button
+                        key={char.id}
+                        type="button"
+                        aria-pressed={picked}
+                        onClick={() =>
+                          setCastIds((prev) => (picked ? prev.filter((id) => id !== char.id) : [...prev, char.id]))
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+                          picked
+                            ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-200"
+                            : "border-white/10 bg-zinc-950 text-zinc-300 hover:border-white/25"
+                        }`}
+                      >
+                        {picked ? <Check className="h-3.5 w-3.5" /> : <Users className="h-3.5 w-3.5 text-zinc-500" />}
+                        {char.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {newCast.map((c) => {
+                const update = (patch: Partial<NewCharacter>) =>
+                  setNewCast((prev) => prev.map((n) => (n.key === c.key ? { ...n, ...patch } : n)));
+                const { missing } = scoreCharacterDetail(c.description);
                 return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => handlePresetChange(key)}
-                    className={`rounded-lg border px-3 py-2 text-left text-xs font-medium transition ${
-                      active
-                        ? "border-amber-500/60 bg-amber-500/10 text-amber-200"
-                        : "border-white/10 bg-zinc-950 text-zinc-400 hover:border-white/20 hover:text-zinc-200"
-                    }`}
-                  >
-                    {STYLE_PRESETS[key].label}
-                  </button>
+                  <div key={c.key} className="space-y-1.5 rounded-lg border border-white/10 bg-zinc-950 p-2.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        aria-label="Character name"
+                        value={c.name}
+                        onChange={(e) => update({ name: e.target.value })}
+                        placeholder="Name"
+                        maxLength={80}
+                        className="w-full rounded-md border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/60 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Remove character"
+                        onClick={() => setNewCast((prev) => prev.filter((n) => n.key !== c.key))}
+                        className="rounded p-1.5 text-zinc-400 hover:bg-rose-500/20 hover:text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      aria-label="Character description"
+                      value={c.description}
+                      onChange={(e) => update({ description: e.target.value })}
+                      placeholder="8-year-old girl, warm brown skin, long black braid, big eyes, saffron kurta, teal trousers, red scarf"
+                      className="w-full rounded-md border border-white/10 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/60 focus:outline-none"
+                    />
+                    {c.description.trim() && missing.length > 0 && (
+                      <p className="text-[11px] text-amber-300">Still missing: {missing.join(", ")}</p>
+                    )}
+                  </div>
                 );
               })}
             </div>
-          </div>
+          )}
 
           {preset === "custom" && (
             <label className="block space-y-1.5">
