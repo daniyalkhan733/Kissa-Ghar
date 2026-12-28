@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
         ? `Seamlessly extend this video by ${durationSec ?? 5} seconds continuing the exact motion, characters, lighting, and audio ambience: ${instruction}`
         : mode === "upscale"
           ? `Preserve the exact framing, motion, characters, timing, and audio from the previous video, re-rendered crisply at ${resolution ?? "1080p"} with clean fine detail. ${instruction}`
-          : instruction;
+          : `${instruction}\n\nKeep everything else the same: identical characters, faces, outfits, colours, background, framing, timing and sound.`;
 
     const responseFormat: {
       type: "video";
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
       duration?: string;
     } = { type: "video" };
 
-    if (aspectRatio) responseFormat.aspect_ratio = aspectRatio;
+    if (aspectRatio) responseFormat.aspect_ratio = aspectRatio === "1:1" ? "16:9" : aspectRatio;
     if (resolution) responseFormat.resolution = resolution;
     if (mode === "extend" && durationSec) {
       responseFormat.duration = `${Math.min(10, Math.max(3, durationSec))}s`;

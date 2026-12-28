@@ -155,6 +155,52 @@ export function extractVideoFromInteraction(interaction: unknown): {
 }
 
 /**
+ * Makes one image, optionally guided by reference pictures. Models that reject the newer
+ * request shape are retried once with the classic one.
+ */
+export async function generateImage(
+  ai: GoogleGenAI,
+  model: string,
+  options: { prompt: string; aspectRatio: string; references?: Array<{ base64: string; mimeType: string }> }
+): Promise<{ base64: string; mimeType: string }> {
+  const { prompt, aspectRatio, references = [] } = options;
+  let result: { base64?: string; mimeType: string };
+  try {
+    const interaction = await ai.interactions.create({
+      model,
+      input: [
+        ...references.map((r) => ({ type: "image" as const, data: r.base64, mime_type: r.mimeType })),
+        { type: "text" as const, text: prompt },
+      ],
+      response_format: {
+        type: "image",
+        aspect_ratio: aspectRatio as "9:16" | "16:9" | "1:1",
+        image_size: "2K",
+        mime_type: "image/png",
+      },
+    });
+    result = extractImageFromResponse(interaction);
+  } catch (err) {
+    // Only a rejected request shape is worth a second try. Billing, key and quota errors are not.
+    const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+    if (!/400|404|invalid|unsupported|not found|unknown/.test(msg) || /api key|quota|billing/.test(msg)) throw err;
+    const response = await ai.models.generateContent({
+      model,
+      contents: [
+        {
+          role: "user",
+          parts: [...references.map((r) => ({ inlineData: { data: r.base64, mimeType: r.mimeType } })), { text: prompt }],
+        },
+      ],
+      config: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } },
+    });
+    result = extractImageFromResponse(response);
+  }
+  if (!result.base64) throw new Error("The image model did not return a picture. Please try again.");
+  return { base64: result.base64, mimeType: result.mimeType };
+}
+
+/**
  * Extracts image data from either an Interaction or GenerateContent response.
  */
 export function extractImageFromResponse(resp: unknown): {

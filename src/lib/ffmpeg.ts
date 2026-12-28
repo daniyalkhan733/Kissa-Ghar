@@ -1,7 +1,7 @@
 import JSZip from "jszip";
-import { buildStyleSummary } from "./constants";
+import { ASPECT_RATIO_META, buildStyleSummary } from "./constants";
 import { safeFilename } from "./media";
-import type { Project, SceneItem } from "./schemas";
+import type { Project, SceneItem, VideoTake } from "./schemas";
 import { assetBlobKey, bgmBlobKey, getBlob, takeBlobKey, voBlobKey } from "./storage";
 
 function pad(n: number, width = 2) {
@@ -17,15 +17,16 @@ function srtTime(seconds: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)},${pad(rem, 3)}`;
 }
 
-function getEffectiveDuration(scene: SceneItem): { start: number; end: number; duration: number } {
-  const starred = scene.takes.find((t) => t.id === scene.starredTakeId);
-  const rawDur = starred?.durationSec ?? scene.durationSec;
+/** The take used in the film: the starred one, or the first finished one. */
+export function getActiveTake(scene: SceneItem): VideoTake | undefined {
+  return scene.takes.find((t) => t.id === scene.starredTakeId && t.status === "completed") ?? scene.takes.find((t) => t.status === "completed");
+}
+
+export function getEffectiveSegment(scene: SceneItem): { start: number; end: number; duration: number } {
+  const rawDur = getActiveTake(scene)?.durationSec ?? scene.durationSec;
   const start = Math.max(0, Math.min(scene.trimStartSec || 0, rawDur - 0.5));
-  const end =
-    scene.trimEndSec !== undefined
-      ? Math.max(start + 0.5, Math.min(scene.trimEndSec, rawDur))
-      : rawDur;
-  return { start, end, duration: Number((end - start).toFixed(2)) };
+  const end = scene.trimEndSec !== undefined ? Math.max(start + 0.5, Math.min(scene.trimEndSec, rawDur)) : rawDur;
+  return { start, end, duration: Math.max(0.5, end - start) };
 }
 
 export function buildSrt(project: Project): string {
@@ -33,8 +34,8 @@ export function buildSrt(project: Project): string {
   const blocks: string[] = [];
   const ordered = [...project.scenes].sort((a, b) => a.order - b.order);
 
-  ordered.forEach((scene, i) => {
-    const { duration } = getEffectiveDuration(scene);
+  ordered.forEach((scene) => {
+    const { duration } = getEffectiveSegment(scene);
     const text = scene.voiceover.trim();
     if (text) {
       blocks.push(
@@ -42,7 +43,6 @@ export function buildSrt(project: Project): string {
       );
     }
     cursor += duration;
-    void i;
   });
 
   return blocks.join("\n\n") + (blocks.length ? "\n" : "");
@@ -75,9 +75,9 @@ export function buildScriptMarkdown(project: Project): string {
   ];
 
   ordered.forEach((scene, idx) => {
-    const { start, end, duration } = getEffectiveDuration(scene);
-    const starred = scene.takes.find((t) => t.id === scene.starredTakeId);
-    lines.push(`### Scene ${idx + 1}: ${scene.title} (${duration}s)`);
+    const { start, end, duration } = getEffectiveSegment(scene);
+    const starred = getActiveTake(scene);
+    lines.push(`### Scene ${idx + 1}: ${scene.title} (${duration.toFixed(1)}s)`);
     if (start > 0 || end < (starred?.durationSec ?? scene.durationSec)) {
       lines.push(`- **Trim:** ${start.toFixed(1)}s → ${end.toFixed(1)}s`);
     }
@@ -100,7 +100,7 @@ export function buildScriptMarkdown(project: Project): string {
 }
 
 export function clipFilename(index: number, scene: SceneItem): string {
-  const starred = scene.takes.find((t) => t.id === scene.starredTakeId);
+  const starred = getActiveTake(scene);
   const ext = starred?.videoMimeType?.includes("webm") ? "webm" : "mp4";
   return `scene-${String(index + 1).padStart(2, "0")}-${safeFilename(scene.title)}.${ext}`;
 }
@@ -110,6 +110,22 @@ export function buildFfmpegOneLiner(project: Project): string {
   const outName = `${safeFilename(project.title)}-final.mp4`;
   const lines = ordered.map((s, i) => `file '${clipFilename(i, s)}'`).join("\n");
   return `# Save these lines as concat.txt, then run:\n${lines}\n\nffmpeg -y -f concat -safe 0 -i concat.txt -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart "${outName}"`;
+}
+
+/** Every part gets the same size, frame rate and sound format, or FFmpeg cannot join them cleanly. */
+function buildPartCommand(project: Project, scene: SceneItem, input: string, output: string): string {
+  const { width, height } = ASPECT_RATIO_META[project.aspectRatio];
+  const { start, duration } = getEffectiveSegment(scene);
+  const silent = scene.nativeAudioMuted || getActiveTake(scene)?.hasAudio === false;
+  const sound = silent
+    ? "[1:a]anull[a]"
+    : `[0:a]aresample=48000,volume=${(scene.nativeAudioVolume ?? 1).toFixed(2)},apad[a]`;
+  const picture = `[0:v]scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},fps=24,setsar=1[v]`;
+  return [
+    `ffmpeg -y -ss ${start.toFixed(2)} -t ${duration.toFixed(2)} -i "${input}" -f lavfi -i "anullsrc=r=48000:cl=stereo"`,
+    `-filter_complex "${picture};${sound}" -map "[v]" -map "[a]" -t ${duration.toFixed(2)}`,
+    `-c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p -c:a aac -b:a 192k -ar 48000 -ac 2 "${output}"`,
+  ].join(" ");
 }
 
 export function buildStitchShellScript(project: Project, burnSubtitles = false): string {
@@ -128,13 +144,9 @@ export function buildStitchShellScript(project: Project, burnSubtitles = false):
   ordered.forEach((scene, i) => {
     const file = clipFilename(i, scene);
     const trimmed = `_trimmed/part-${String(i + 1).padStart(2, "0")}.mp4`;
-    const { start, duration } = getEffectiveDuration(scene);
-    const volFilter = scene.nativeAudioMuted
-      ? "-an"
-      : `-af "volume=${scene.nativeAudioVolume.toFixed(2)}"`;
     lines.push(
       `if [ -f "clips/${file}" ]; then`,
-      `  ffmpeg -y -ss ${start.toFixed(2)} -t ${duration.toFixed(2)} -i "clips/${file}" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p ${volFilter} -c:a aac -ar 48000 -ac 2 "${trimmed}"`,
+      `  ${buildPartCommand(project, scene, `clips/${file}`, trimmed)}`,
       `  echo "file '${trimmed}'" >> concat.txt`,
       `fi`
     );
@@ -170,13 +182,9 @@ export function buildStitchPowerShellScript(project: Project, burnSubtitles = fa
   ordered.forEach((scene, i) => {
     const file = clipFilename(i, scene);
     const trimmed = `_trimmed/part-${String(i + 1).padStart(2, "0")}.mp4`;
-    const { start, duration } = getEffectiveDuration(scene);
-    const audioArgs = scene.nativeAudioMuted
-      ? "-an"
-      : `-af "volume=${scene.nativeAudioVolume.toFixed(2)}" -c:a aac -ar 48000 -ac 2`;
     lines.push(
       `if (Test-Path "clips/${file}") {`,
-      `  ffmpeg -y -ss ${start.toFixed(2)} -t ${duration.toFixed(2)} -i "clips/${file}" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p ${audioArgs} "${trimmed}"`,
+      `  ${buildPartCommand(project, scene, `clips/${file}`, trimmed)}`,
       `  $concatLines += "file '${trimmed}'"`,
       `}`
     );
@@ -231,7 +239,7 @@ export async function buildProjectZipBundle(
   const clipsFolder = zip.folder("clips");
   for (let i = 0; i < ordered.length; i++) {
     const scene = ordered[i];
-    const starred = scene.takes.find((t) => t.id === scene.starredTakeId);
+    const starred = getActiveTake(scene);
     if (starred?.hasVideoBlob && clipsFolder) {
       options.onProgress?.(`Packing clip ${i + 1}/${ordered.length}...`);
       const blob = await getBlob(takeBlobKey(starred.id));

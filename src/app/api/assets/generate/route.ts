@@ -3,25 +3,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { mapGeminiError } from "@/lib/errors";
 import {
   createGeminiClient,
-  extractImageFromResponse,
+  generateImage,
   generateTextWithFallback,
   getImageModel,
   getTextModel,
   parseJsonLoose,
 } from "@/lib/gemini";
 import { AssetGenerateRequestSchema } from "@/lib/schemas";
+import { sanitizeSvg } from "@/lib/svg";
 
 export const maxDuration = 60;
-
-function sanitizeSvg(raw: string): string {
-  const match = raw.match(/<svg[\s\S]*?<\/svg>/i);
-  if (!match) return "";
-  return match[0]
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, "")
-    .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, "")
-    .replace(/href\s*=\s*"javascript:[^"]*"/gi, "");
-}
 
 function buildFallbackAssetSvg(w: number, h: number, name: string, category: string): string {
   const safeName = name.replace(/[<>&"']/g, "");
@@ -74,14 +65,14 @@ ViewBox: 0 0 ${w} ${h}
 
 Rules:
 - Return JSON with a single key "svg" containing valid <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">...</svg> markup.
-- Use lush layered linearGradient & radialGradient skies/lighting, crisp stylized silhouettes, soft glow circles, depth planes, and harmonious highlights.
+- Follow the art style literally. Build clear foreground, midground and background planes with at least 60 distinct shapes, consistent light direction, material texture and small storytelling details.
 - No <script>, no external URLs, no <image>, and no watermarks or cluttered text labels.`;
 
   const { response, modelUsed } = await generateTextWithFallback(ai, model, {
     contents: prompt,
     config: {
       temperature: 0.7,
-      maxOutputTokens: 6144,
+      maxOutputTokens: 16384,
       responseMimeType: "application/json",
       responseSchema: {
         type: Type.OBJECT,
@@ -156,37 +147,25 @@ export async function POST(req: NextRequest) {
     const { ai } = createGeminiClient(req);
     const model = getImageModel(parsed.data.imageModel);
 
+    const style = styleSummary || "Stylized cinematic animated film";
     const prompt =
       category === "character"
-        ? `Character reference turnaround sheet for "${name}". Clean neutral studio backdrop with front view, 3/4 view, and expressive close-up portrait arranged neatly so costume, hair, colors, and proportions are completely consistent for animation. Character details: ${description}. Art style: ${styleSummary || "Stylized cinematic animated film"}. No overlaid text labels.`
-        : `Clean production reference art for ${category} "${name}". Details: ${description}. Art style: ${styleSummary || "Stylized cinematic animated film"}. Rich composition, crisp lighting, no text or watermarks.`;
+        ? `Character model sheet for "${name}", the single source of truth for an animated film.
 
-    let extracted: { base64?: string; mimeType: string } = { mimeType: "image/png" };
-    try {
-      const interaction = await ai.interactions.create({
-        model,
-        input: prompt,
-        response_format: {
-          type: "image",
-          aspect_ratio: aspectRatio === "9:16" ? "9:16" : aspectRatio === "1:1" ? "1:1" : "16:9",
-          mime_type: "image/png",
-        },
-      });
-      extracted = extractImageFromResponse(interaction);
-    } catch {
-      const response = await ai.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          responseModalities: ["IMAGE"],
-        },
-      });
-      extracted = extractImageFromResponse(response);
-    }
+DESIGN (follow every word, invent nothing that contradicts it): ${description}
 
-    if (!extracted.base64) {
-      throw new Error("The image model did not return image bytes. Try Free Tier ($0) mode in Settings.");
-    }
+ART STYLE (build the character natively in this medium): ${style}
+
+LAYOUT: plain light-grey background, even studio light. Four views of the SAME character side by side with identical design, colours and proportions: full-body front, full-body three-quarter, full-body back, and one large face close-up. Neutral standing pose, whole body visible including shoes. Crisp fine detail in the hair, eyes, fabric texture, stitching and accessories. No text, labels, borders or other characters.`
+        : `Production reference art for the ${category} "${name}" in an animated film.
+
+DESIGN: ${description}
+
+ART STYLE: ${style}
+
+${category === "location" ? "A wide establishing view with clear foreground, midground and background, and open space where characters can stand. No people." : "Clean, detailed and centred."} No text or watermarks.`;
+
+    const extracted = await generateImage(ai, model, { prompt, aspectRatio: category === "character" ? "16:9" : aspectRatio });
 
     return NextResponse.json({
       ok: true,

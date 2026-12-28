@@ -1,10 +1,12 @@
 import type {
   AspectRatio,
   Project,
-  StylePreset,
   StudioPreferences,
   VideoResolution,
 } from "./schemas";
+import { getStyle } from "./styles";
+
+export { getStyle, STYLE_GROUPS, STYLE_PRESETS } from "./styles";
 
 export const APP_NAME = "Kissa Ghar";
 export const APP_TAGLINE = "AI Animated Story Studio";
@@ -112,54 +114,6 @@ export const ASPECT_RATIO_META: Record<
   },
 };
 
-export const STYLE_PRESETS: Record<
-  StylePreset,
-  { label: string; description: string; palette: string; lighting: string }
-> = {
-  "pixar-3d": {
-    label: "3D Animated Film",
-    description: "Expressive stylized 3D characters, tactile fabrics, rich subsurface scattering, cinematic depth of field",
-    palette: "Warm amber, teal shadows, rich jewel accents",
-    lighting: "Golden rim light, soft volumetric key, bounce fill",
-  },
-  "anime-2d": {
-    label: "2D Anime",
-    description: "Hand-painted studio anime aesthetic, crisp expressive linework, lush painted backgrounds, atmospheric sky gradients",
-    palette: "Saffron dusk, indigo night, vibrant sakura highlights",
-    lighting: "Dramatic backlit silhouettes, glowing floating dust motes",
-  },
-  "watercolor-folk": {
-    label: "Illustrated Folk Tale",
-    description: "Storybook watercolor and gouache illustration, visible paper grain, delicate gold ink accents, whimsical proportions",
-    palette: "Terracotta, saffron, peacock blue, parchment cream",
-    lighting: "Lantern glow pooling across textured matte washes",
-  },
-  claymation: {
-    label: "Stop-Motion Claymation",
-    description: "Hand-crafted miniature sets, subtle thumbprint clay textures, charming tactile stop-motion cadence at 12fps feel",
-    palette: "Earthy ochre, forest moss, cobalt ceramic, warm brass",
-    lighting: "Practical miniature tungsten lamps, cozy soft shadows",
-  },
-  "motion-graphics": {
-    label: "Editorial Motion Graphics",
-    description: "Sleek kinetic 2D/2.5D vector geometry, clean typographic rhythm, smooth easing curves, layered parallax",
-    palette: "Obsidian matte, electric saffron, crisp ivory, muted slate",
-    lighting: "Subtle rim glows and crisp flat-shaded depth planes",
-  },
-  "office-sitcom": {
-    label: "Lala Office Sitcom",
-    description: "Stylized low-poly / clean cartoon Indian office comedy with bold expressive faces, active-speaker color spotlighting, desaturated background reactions, witty office signs & dark HUD gag overlays",
-    palette: "Cool cubicle grey, white desk surfaces, pops of maroon/teal/mustard, bright yellow karaoke highlight, emerald pill banners, dark slate HUD cards",
-    lighting: "Flat punchy sitcom office lighting with dramatic spotlight pop on the active speaker",
-  },
-  custom: {
-    label: "Custom Style",
-    description: "Define your own visual direction in the Style Bible",
-    palette: "Custom palette",
-    lighting: "Custom lighting",
-  },
-};
-
 export const TONE_PRESETS = [
   "Warm, wondrous, nostalgic",
   "Playful, witty, fast-paced",
@@ -193,12 +147,12 @@ function svgPoster(title: string, subtitle: string, c1: string, c2: string, acce
 }
 
 export function buildStyleSummary(project: Pick<Project, "styleBible">): string {
-  const preset = STYLE_PRESETS[project.styleBible.preset];
+  const style = getStyle(project.styleBible.preset);
   const base =
     project.styleBible.preset === "custom"
       ? project.styleBible.customStyle || "Custom cinematic animated style"
-      : `${preset.label}: ${preset.description}`;
-  return `${base}. Color palette: ${project.styleBible.palette}. Lighting: ${project.styleBible.lighting}. Tone: ${project.styleBible.tone}.`;
+      : `${style.label}: ${style.description}`;
+  return `${base}. Characters: ${style.characterRules}. Motion: ${style.motionRules}. Color palette: ${project.styleBible.palette}. Lighting: ${project.styleBible.lighting}. Tone: ${project.styleBible.tone}. Avoid: ${style.avoid}.`;
 }
 
 export function createDemoProject(): Project {

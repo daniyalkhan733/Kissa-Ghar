@@ -38,11 +38,12 @@ import { useToast } from "@/components/ToastProvider";
 import {
   createDemoProject,
   DEFAULT_PREFERENCES,
-  STYLE_PRESETS,
+  getStyle,
 } from "@/lib/constants";
+import { prepareCastArt, vaultCharacterToAsset } from "@/lib/cast";
 import { formatUsd, sumProjectSpend } from "@/lib/cost";
 import { nowMs, safeFilename, triggerDownload, uid } from "@/lib/media";
-import type { Project, StudioPreferences, StudioStage } from "@/lib/schemas";
+import type { GlobalCharacter, Project, StudioPreferences, StudioStage } from "@/lib/schemas";
 import {
   buildProjectExportJson,
   deleteProject,
@@ -53,7 +54,7 @@ import {
   savePreferences,
   saveProject,
 } from "@/lib/storage";
-import { createProjectFromTemplate, type ProjectTemplate } from "@/lib/templates";
+import type { ProjectTemplate } from "@/lib/templates";
 
 const STAGES: Array<{
   id: StudioStage;
@@ -92,6 +93,7 @@ export default function KissaGharStudio() {
     open: boolean;
     mode: "create" | "edit";
     targetId?: string;
+    template?: ProjectTemplate;
   }>({
     open: false,
     mode: "create",
@@ -288,23 +290,14 @@ export default function KissaGharStudio() {
     setSidebarOpen(false);
   };
 
-  const handleCreateFromTemplate = async (template: ProjectTemplate) => {
-    const project = createProjectFromTemplate(template);
-    await saveProject(project);
-    setProjects((prev) => [project, ...prev]);
-    setActiveProjectId(project.id);
-    handleUpdatePrefs({ ...prefs, activeProjectId: project.id });
-    setStage("script");
-    setView("studio");
-    setSidebarOpen(false);
-    pushToast({
-      kind: "success",
-      title: `Started "${project.title}"`,
-      message: `${project.aspectRatio} • ${STYLE_PRESETS[project.styleBible.preset].label}`,
-    });
+  const handleCreateFromTemplate = (template: ProjectTemplate) => {
+    setProjectModal({ open: true, mode: "create", template });
   };
 
-  const handleSaveProjectModal = async (project: Project) => {
+  const handleSaveProjectModal = async (draft: Project, vaultCast: GlobalCharacter[]) => {
+    const imported: Project["assets"] = [];
+    for (const char of vaultCast) imported.push(await vaultCharacterToAsset(char));
+    const project: Project = { ...draft, assets: [...imported, ...draft.assets] };
     await saveProject(project);
     setProjects((prev) => {
       const exists = prev.some((p) => p.id === project.id);
@@ -319,8 +312,20 @@ export default function KissaGharStudio() {
     pushToast({
       kind: "success",
       title: projectModal.mode === "create" ? "Project created" : "Style Bible updated",
-      message: project.title,
+      message: `${project.title} • ${getStyle(project.styleBible.preset).label}`,
     });
+
+    // Draw the cast in the chosen style straight away, without holding up the page
+    const patches = await prepareCastArt(project, prefs);
+    if (Object.keys(patches).length === 0) return;
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== project.id) return p;
+        const updated = { ...p, assets: p.assets.map((a) => ({ ...a, ...patches[a.id] })) };
+        saveProject(updated).catch(() => {});
+        return updated;
+      })
+    );
   };
 
   const handleDuplicateProject = async (projectId: string) => {
@@ -798,7 +803,7 @@ export default function KissaGharStudio() {
                     {activeProject.aspectRatio}
                   </span>
                   <span className="hidden rounded-md border border-[#fcac20]/30 bg-[#fcac20]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#fcac20] md:inline-flex">
-                    {STYLE_PRESETS[activeProject.styleBible.preset].label}
+                    {getStyle(activeProject.styleBible.preset).label}
                   </span>
                 </div>
               ) : null}
@@ -1042,12 +1047,13 @@ export default function KissaGharStudio() {
       <ProjectModal
         key={
           projectModal.open
-            ? `project-${projectModal.mode}-${modalTargetProject?.id ?? "new"}`
+            ? `project-${projectModal.mode}-${modalTargetProject?.id ?? projectModal.template?.id ?? "new"}`
             : "project-closed"
         }
         open={projectModal.open}
         mode={projectModal.mode}
         initial={modalTargetProject}
+        template={projectModal.template}
         onClose={() => setProjectModal({ open: false, mode: "create" })}
         onSave={handleSaveProjectModal}
       />

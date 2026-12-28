@@ -1,5 +1,3 @@
-import { STYLE_PRESETS } from "./constants";
-import { nowMs, uid } from "./media";
 import type { AspectRatio, Project, StylePreset } from "./schemas";
 
 export interface ProjectTemplate {
@@ -88,28 +86,3 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
   },
 ];
 
-export function createProjectFromTemplate(template: ProjectTemplate): Project {
-  const now = nowMs();
-  const presetMeta = STYLE_PRESETS[template.preset];
-  return {
-    id: uid("proj"),
-    title: template.id === "tpl-blank" ? "Untitled Story" : `${template.title}`,
-    description: template.defaultIdea || "A fresh Kissa Ghar animated short project.",
-    idea: template.defaultIdea,
-    targetDurationSec: template.targetDurationSec,
-    platform: template.platform,
-    aspectRatio: template.aspectRatio,
-    styleBible: {
-      preset: template.preset,
-      palette: presetMeta.palette,
-      lighting: presetMeta.lighting,
-      tone: template.tone,
-    },
-    transition: "cut",
-    assets: [],
-    scenes: [],
-    spendLedger: [],
-    createdAt: now,
-    updatedAt: now,
-  };
-}

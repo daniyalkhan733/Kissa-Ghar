@@ -61,21 +61,21 @@ export async function POST(req: NextRequest) {
       return true;
     };
 
-    if (startFrame) {
-      pushImage(startFrame, (n) => `Use image #${n} as the exact opening frame.`);
-    }
+    // Pictures that cannot be sent are reported back instead of being lost without a word
+    const droppedReferences: string[] = [];
 
-    if (endFrame) {
-      pushImage(endFrame, (n) => `Smoothly interpolate motion to end on image #${n}.`);
+    if (startFrame && !pushImage(startFrame, (n) => `Image #${n} is the exact opening frame.`)) {
+      droppedReferences.push(startFrame.name || "Start frame");
     }
-
-    const remainingSlots = Math.max(0, 6 - inputBlocks.length);
-    for (const ref of references.slice(0, remainingSlots)) {
-      pushImage(ref, (n) =>
-        ref.name
-          ? `Maintain visual consistency for "${ref.name}" using image #${n}.`
-          : `Use image #${n} as a visual reference.`
-      );
+    if (endFrame && !pushImage(endFrame, (n) => `Image #${n} is the exact closing frame. Move naturally towards it.`)) {
+      droppedReferences.push(endFrame.name || "End frame");
+    }
+    for (const ref of references) {
+      const label = ref.name || "Reference";
+      const sent =
+        inputBlocks.length < 6 &&
+        pushImage(ref, (n) => `Image #${n} shows the exact design of "${label}". Copy it faithfully, but do not copy its background or layout.`);
+      if (!sent) droppedReferences.push(label);
     }
 
     const fullText =
@@ -90,7 +90,8 @@ export async function POST(req: NextRequest) {
       background: true,
       response_format: {
         type: "video",
-        aspect_ratio: aspectRatio === "1:1" ? "1:1" : aspectRatio,
+        // Omni films in 9:16 or 16:9. Square projects are cropped from 16:9 on export.
+        aspect_ratio: aspectRatio === "1:1" ? "16:9" : aspectRatio,
         resolution,
         duration: `${safeDuration}s`,
       },
@@ -107,6 +108,7 @@ export async function POST(req: NextRequest) {
         status,
         durationSec: safeDuration,
         resolution,
+        droppedReferences,
         videoBase64: status === "completed" ? video.base64 : undefined,
         videoUri: status === "completed" ? video.uri : undefined,
         mimeType: video.mimeType,

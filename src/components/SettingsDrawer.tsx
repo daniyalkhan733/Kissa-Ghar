@@ -162,7 +162,7 @@ export function SettingsDrawer({
               >
                 <p className="text-xs font-semibold">Free Tier ($0)</p>
                 <p className="mt-1 text-[10px] leading-snug text-zinc-400">
-                  Gemini Flash AI + SVG Art + Browser Canvas WebM Video. No billing required.
+                  Gemini Flash writes and directs, and your computer draws the clips. No billing required.
                 </p>
               </button>
               <button

@@ -51,6 +51,44 @@ export function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([decodeURIComponent(data ?? "")], { type: mimeType });
 }
 
+const SENDABLE_IMAGE = /^image\/(png|jpe?g|webp)$/i;
+
+/**
+ * Turns any picture the browser can open (SVG, GIF, HEIC, very large photos) into a PNG or JPEG the
+ * video and image models accept, so a character reference is never lost on the way.
+ */
+export async function toRasterBlob(blob: Blob, maxSide = 1536): Promise<Blob> {
+  const isSvg = blob.type.includes("svg");
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("This picture could not be opened."));
+      img.src = url;
+    });
+    const w = img.naturalWidth || 1024;
+    const h = img.naturalHeight || 1024;
+    const longest = Math.max(w, h);
+    if (!isSvg && longest <= maxSide && SENDABLE_IMAGE.test(blob.type)) return blob;
+    const scale = isSvg ? maxSide / longest : Math.min(1, maxSide / longest);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas context unavailable.");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.93));
+    if (!out) throw new Error("This picture could not be converted.");
+    return out;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

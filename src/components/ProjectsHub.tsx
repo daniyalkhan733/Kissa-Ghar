@@ -17,7 +17,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { STYLE_PRESETS } from "@/lib/constants";
+import { getStyle } from "@/lib/constants";
 import { formatUsd, sumProjectSpend } from "@/lib/cost";
 import type { Project } from "@/lib/schemas";
 import { PROJECT_TEMPLATES, type ProjectTemplate } from "@/lib/templates";
@@ -60,7 +60,7 @@ export function ProjectsHub({
       (p) =>
         p.title.toLowerCase().includes(q) ||
         p.description.toLowerCase().includes(q) ||
-        STYLE_PRESETS[p.styleBible.preset].label.toLowerCase().includes(q)
+        getStyle(p.styleBible.preset).label.toLowerCase().includes(q)
     );
   }, [projects, query]);
 
@@ -108,7 +108,7 @@ export function ProjectsHub({
           <div>
             <h3 className="text-sm font-semibold text-white">Quick-Start Templates</h3>
             <p className="text-[11px] text-indigo-200/55">
-              One click sets up the aspect ratio, art style, tone, and starter idea.
+              Fills in the format, tone and starter idea. You then choose the animation style and cast.
             </p>
           </div>
         </div>
@@ -238,7 +238,7 @@ export function ProjectsHub({
                             {proj.aspectRatio}
                           </span>
                           <span className="rounded-md bg-[#fcac20]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#fcac20]">
-                            {STYLE_PRESETS[proj.styleBible.preset].label}
+                            {getStyle(proj.styleBible.preset).label}
                           </span>
                           {proj.isDemo && (
                             <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">

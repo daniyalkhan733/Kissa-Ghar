@@ -24,7 +24,7 @@ const EnhanceRequestSchema = z.object({
   lighting: z.string().max(600).optional(),
   palette: z.string().max(600).optional(),
   notes: z.string().max(1000).optional(),
-  styleSummary: z.string().max(800).optional(),
+  styleSummary: z.string().max(4000).optional(),
   textModel: z.string().max(120).optional(),
 });
 
@@ -51,12 +51,15 @@ export async function POST(req: NextRequest) {
     const model = getTextModel(d.textModel);
 
     if (d.kind === "character") {
-      const prompt = `You are a senior live-action film costume designer and VFX look-dev director.
-Upgrade this character profile into a crisp, richly detailed, visually consistent production model sheet description suitable for photorealistic/high-end AI image and video generation. Keep the user's exact character identity, language cues, and tone—just make the visual textures, proportions, materials, facial details, lighting cues, and costume specifics far sharper and more filmable. Avoid any text-on-image instructions.
+      const prompt = `You are the lead character designer of an animated film.
+Turn this profile into an exact model-sheet definition, so that different artists would all draw the identical character. Keep the user's character identity, language cues and tone. Never change a detail they already gave. Only fill gaps and replace vague words with exact ones.
+Appearance must state: age and build, skin tone, face shape and features, eye colour, exact hair style and hair colour, and facial hair or headwear if any.
+Outfit must state: each garment with its exact colour and fabric, trim colour, footwear with its colour, and 1-2 signature accessories with their colour.
+Use plain colour names (saffron, teal, maroon). Do not mention camera, lighting, rendering style or text on images.
 
 Name: ${d.name}
 Role: ${d.role || "(infer from name/notes)"}
-Style Target: ${d.styleSummary || "Photorealistic live-action cinema with authentic material textures"}
+The film's art style, for proportions only: ${d.styleSummary || "Stylized animated film"}
 Current Appearance: ${d.appearance || "(expand cleanly)"}
 Current Outfit & Props: ${d.outfit || "(expand cleanly)"}
 Current Personality: ${d.personality || "(keep concise and vivid)"}
@@ -103,7 +106,7 @@ Upgrade this ${d.kind} bible entry into a vivid, richly detailed, visually consi
 
 Kind: ${d.kind}
 Name: ${d.name}
-Style Target: ${d.styleSummary || "Photorealistic live-action cinema"}
+Art style of the film, to be followed exactly: ${d.styleSummary || "Stylized animated film"}
 Current Setting/Details: ${d.setting || "(expand cleanly)"}
 Current Atmosphere: ${d.atmosphere || "(expand cleanly)"}
 Current Lighting: ${d.lighting || "(expand cleanly)"}
