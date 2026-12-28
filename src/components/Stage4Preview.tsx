@@ -489,12 +489,8 @@ export function Stage4Preview({
     }
   };
 
-  const previewFrameClass =
-    project.aspectRatio === "9:16"
-      ? "aspect-[9/16] max-h-[430px]"
-      : project.aspectRatio === "1:1"
-        ? "aspect-square max-h-[400px]"
-        : "aspect-video max-h-[400px] w-full max-w-3xl";
+  // As big as the window allows while the play buttons stay in view
+  const previewShape = { "9:16": 9 / 16, "1:1": 1, "16:9": 16 / 9 }[project.aspectRatio];
 
   return (
     <div className="space-y-6">
@@ -514,10 +510,14 @@ export function Stage4Preview({
       />
 
       {/* Preview Stage */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#0c0c10] p-5 lg:col-span-2">
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:max-xl:gap-4 2xl:grid-cols-[minmax(0,1fr)_24rem]">
+        <div className="flex min-w-0 flex-col items-center rounded-2xl border border-white/10 bg-[#0c0c10] p-4 sm:p-5 lg:sticky lg:top-0 lg:self-start">
           <div
-            className={`relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black shadow-2xl ${previewFrameClass}`}
+            className="relative flex w-full items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-black shadow-2xl"
+            style={{
+              aspectRatio: previewShape,
+              maxWidth: `calc(clamp(18rem, 100dvh - 16rem, 40rem) * ${previewShape})`,
+            }}
           >
             {activeTake?.hasVideoBlob && activeMediaUrl ? (
               <video
@@ -600,7 +600,7 @@ export function Stage4Preview({
             )}
 
             {activeScene && (
-              <div className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/70 px-2.5 py-0.5 font-mono text-[10px] text-amber-300 backdrop-blur">
+              <div className="pointer-events-none absolute left-3 top-3 max-w-[calc(100%-1.5rem)] truncate rounded-full bg-black/70 px-2.5 py-0.5 font-mono text-[10px] text-amber-300 backdrop-blur">
                 Scene {activeIndex + 1}/{orderedScenes.length} • {activeScene.title}
               </div>
             )}
@@ -732,7 +732,7 @@ export function Stage4Preview({
             </label>
 
             {burnSubs && (
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              <div className="grid grid-cols-4 gap-1.5">
                 {(
                   [
                     { id: "karaoke", label: "Karaoke" },
@@ -745,7 +745,7 @@ export function Stage4Preview({
                     key={st.id}
                     type="button"
                     onClick={() => setCaptionStyle(st.id)}
-                    className={`rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                    className={`rounded-md border px-1 py-1 text-[11px] font-medium transition ${
                       captionStyle === st.id
                         ? "border-amber-500/60 bg-amber-500/15 text-amber-200"
                         : "border-white/10 bg-zinc-900 text-zinc-400 hover:text-zinc-200"

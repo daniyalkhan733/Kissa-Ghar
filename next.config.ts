@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,
+  // The idle badge sits on top of the sidebar buttons; errors still show without it.
+  devIndicators: false,
   turbopack: {
     rules: {
       "*.css": {

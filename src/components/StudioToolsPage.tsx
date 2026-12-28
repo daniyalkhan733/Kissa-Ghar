@@ -826,15 +826,15 @@ export function StudioToolsPage({
   };
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="space-y-6 pb-8 short:space-y-4">
       {/* Studio Tools Header + Full-Width Tab Switcher */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-indigo-200/12 bg-gradient-to-br from-[#16133a] via-[#100e26] to-[#0c0a1d] p-5 sm:p-6">
+      <div className="flex flex-col gap-4 rounded-2xl border border-indigo-200/12 bg-gradient-to-br from-[#16133a] via-[#100e26] to-[#0c0a1d] p-5 sm:p-6 short:gap-2.5 short:px-4 short:py-3">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#fcac20]">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#fcac20] short:hidden">
               Studio Tools Workspace
             </p>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight text-white">
+            <h2 className="mt-1 text-xl font-bold tracking-tight text-white sm:text-2xl short:mt-0 short:text-lg">
               {tab === "assets"
                 ? "Project Assets & References"
                 : tab === "characters"
@@ -859,14 +859,14 @@ export function StudioToolsPage({
           </div>
         </div>
 
-        <nav className="flex flex-wrap gap-1.5 rounded-xl border border-indigo-200/10 bg-[#0b091a]/80 p-1">
+        <nav className="flex flex-wrap gap-1.5 rounded-xl lg:max-xl:gap-0.5 border border-indigo-200/10 bg-[#0b091a]/80 p-1">
           {TOOL_TABS.map(({ id, label, icon: Icon }) => {
             const active = tab === id;
             return (
               <button
                 key={id}
                 onClick={() => onChangeTab(id)}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition lg:max-xl:gap-1.5 lg:max-xl:px-2.5 short:py-1.5 ${
                   active
                     ? "bg-[#fcac20] text-[#141130] shadow shadow-[#fcac20]/20"
                     : "text-indigo-200/70 hover:bg-white/[0.06] hover:text-white"

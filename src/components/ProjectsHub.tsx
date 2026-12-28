@@ -68,12 +68,12 @@ export function ProjectsHub({
   }, [projects, query]);
 
   return (
-    <div className="space-y-8 pb-6">
+    <div className="space-y-8 pb-6 short:space-y-5">
       {storyBox}
 
       {/* One-Click Starter Templates */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-white">Quick-Start Templates</h3>
             <p className="text-[11px] text-indigo-200/55">
@@ -94,7 +94,7 @@ export function ProjectsHub({
             <button
               key={tpl.id}
               onClick={() => onCreateFromTemplate(tpl)}
-              className="group relative flex flex-col justify-between rounded-2xl border border-indigo-200/10 bg-[#110f26]/90 p-4 text-left transition hover:-translate-y-0.5 hover:border-[#fcac20]/50 hover:bg-[#171436]"
+              className="group relative flex flex-col justify-between rounded-2xl border border-indigo-200/10 bg-[#110f26]/90 p-4 lg:max-xl:p-3 text-left transition hover:-translate-y-0.5 hover:border-[#fcac20]/50 hover:bg-[#171436]"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -188,7 +188,7 @@ export function ProjectsHub({
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
             {filtered.map((proj) => {
               const isActive = proj.id === activeProjectId;
               const completedClips = proj.scenes.filter((s) =>

@@ -136,15 +136,15 @@ export function StoryBox({ text, onTextChange: setText, prefs, keyConnected, onO
   const clipMinutes = reading && keyConnected && (prefs.enableFreeVoiceover ?? true) && reading.voices > 1 ? Math.ceil((reading.voices * SECONDS_PER_VOICE) / 60) : 0;
 
   return (
-    <section aria-labelledby="story-box-title" className="rounded-2xl border border-[#fcac20]/25 bg-gradient-to-br from-[#16133a] via-[#100e26] to-[#0c0a1d] p-5 sm:p-7">
-      <h2 id="story-box-title" className="text-2xl font-bold tracking-tight text-white">
+    <section aria-labelledby="story-box-title" className="rounded-2xl border border-[#fcac20]/25 bg-gradient-to-br from-[#16133a] via-[#100e26] to-[#0c0a1d] p-5 sm:p-7 short:px-6 short:py-4">
+      <h2 id="story-box-title" className="text-xl font-bold tracking-tight text-white sm:text-2xl short:text-xl">
         What story are we making today?
       </h2>
-      <p className="mt-1 max-w-2xl text-xs leading-relaxed text-indigo-200/70 sm:text-sm">
+      <p className="mt-1 max-w-4xl text-xs leading-relaxed text-indigo-200/70 sm:text-sm short:mt-0.5 short:text-xs">
         Paste a script, chat, scene list, story or idea in any language. You get a finished cast, staged shots and a matching animation style.
       </p>
 
-      <div className="relative mt-4">
+      <div className="relative mt-4 short:mt-2.5">
         <label htmlFor="story-input" className="sr-only">
           Your story
         </label>
@@ -165,7 +165,9 @@ export function StoryBox({ text, onTextChange: setText, prefs, keyConnected, onO
           }}
           rows={text.length > 400 ? 14 : 7}
           placeholder={"Boss: Why are you late?\nRaju (sleepy): Sir, traffic... in my dream.\n\nor simply: a shy robot learns to dance at an Indian wedding"}
-          className="w-full resize-y rounded-xl border border-indigo-200/15 bg-[#0a0819] p-4 pr-11 text-sm leading-relaxed text-white placeholder:text-indigo-200/35 focus:border-[#fcac20]/60 focus:outline-none disabled:opacity-60"
+          className={`block w-full resize-y rounded-xl border border-indigo-200/15 bg-[#0a0819] p-4 pr-11 text-sm leading-relaxed text-white placeholder:text-indigo-200/35 focus:border-[#fcac20]/60 focus:outline-none disabled:opacity-60 short:py-3 ${
+            text.length > 400 ? "short:h-52" : "short:h-[7.5rem]"
+          }`}
         />
         {text && !busy && (
           <button type="button" aria-label="Clear the story" onClick={() => setText("")} className="absolute right-3 top-3 rounded-md p-1 text-indigo-200/60 hover:bg-white/10 hover:text-white">
@@ -241,7 +243,7 @@ export function StoryBox({ text, onTextChange: setText, prefs, keyConnected, onO
         </div>
       )}
 
-      <div className="mt-4 flex flex-wrap items-end gap-3">
+      <div className="mt-4 flex flex-wrap items-end gap-3 short:mt-2.5">
         <div className="text-[11px] text-indigo-200/60">
           <span className="mb-1 block">Animation style</span>
           <button type="button" aria-expanded={pickingStyle} onClick={() => setPickingStyle((v) => !v)} className={`${selectClass} inline-flex items-center gap-1.5`}>
@@ -275,7 +277,7 @@ export function StoryBox({ text, onTextChange: setText, prefs, keyConnected, onO
           Open a text file
         </button>
 
-        <div className="ml-auto flex flex-wrap items-center gap-4">
+        <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:ml-auto sm:w-auto sm:justify-end">
           {free ? (
             <label className="flex cursor-pointer items-center gap-2 text-xs text-indigo-100">
               <input type="checkbox" checked={makeClips} onChange={(e) => setMakeClips(e.target.checked)} className="h-4 w-4 accent-[#fcac20]" />
@@ -288,7 +290,7 @@ export function StoryBox({ text, onTextChange: setText, prefs, keyConnected, onO
             type="button"
             onClick={handleMake}
             disabled={Boolean(busy) || !reading}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#fcac20] px-5 py-3 text-sm font-bold text-[#141130] shadow-lg shadow-[#fcac20]/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#fcac20] px-5 py-3 short:py-2.5 text-sm font-bold text-[#141130] shadow-lg shadow-[#fcac20]/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
             {busy ? "Working..." : "Make my video"}
@@ -325,8 +327,8 @@ export function StoryBox({ text, onTextChange: setText, prefs, keyConnected, onO
       )}
 
       {!keyConnected && (
-        <p className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-indigo-200/10 pt-3 text-[11px] text-indigo-200/65">
-          <KeyRound className="h-3.5 w-3.5 text-[#fcac20]" />
+        <p className="mt-3 flex flex-wrap items-center gap-1.5 border-t short:mt-1 border-indigo-200/10 pt-3 text-[11px] text-indigo-200/65">
+          <KeyRound className="hidden h-3.5 w-3.5 text-[#fcac20] sm:block" />
           No Gemini key yet: scripts, chats and stories still work, with music, lip movement and captions but no voices.
           <button type="button" onClick={onOpenSettings} className="font-semibold text-[#fcac20] underline-offset-2 hover:underline">
             Add a free key

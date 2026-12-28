@@ -33,6 +33,32 @@ export interface UsageSnapshot {
   lastUpdatedAt: number;
 }
 
+/** One model's requests today, as counted by Google for the whole project. */
+export interface GoogleModelUsage {
+  model: string;
+  used: number;
+  /** Requests allowed per day; missing when Google reports no daily limit. */
+  limit?: number;
+  /** Requests Google turned away for being over a limit. */
+  refused: number;
+}
+
+export interface GoogleUsageReport {
+  projectId: string;
+  plan: "free" | "free-plus" | "paid";
+  fetchedAt: number;
+  /** The model this app writes scripts with, named the way Google reports it. */
+  textModel: string;
+  models: GoogleModelUsage[];
+}
+
+export interface GoogleUsageStatus {
+  connected: boolean;
+  projectId?: string;
+  report?: GoogleUsageReport;
+  error?: string;
+}
+
 export const TTS_MODEL_IDS = [
   "gemini-3.8-flash-tts",
   "gemini-3.8-flash-lite-tts",
@@ -80,6 +106,37 @@ export function getNextPacificResetTimestamp(nowMs = Date.now()): number {
   const elapsedSecToday = laHour * 3600 + laMin * 60 + laSec;
   const remainingSec = Math.max(60, 86400 - elapsedSecToday);
   return nowMs + remainingSec * 1000;
+}
+
+/** The moment today began in America/Los_Angeles, also right on clock-change days. */
+export function getPacificDayStart(nowMs = Date.now()): number {
+  const today = getPacificDayKey(new Date(nowMs));
+  const HOUR = 3_600_000;
+  // Pacific midnight is always on a whole UTC hour.
+  let start = Math.floor(nowMs / HOUR) * HOUR;
+  while (getPacificDayKey(new Date(start - 1)) === today) start -= HOUR;
+  return start;
+}
+
+/** Google's reports drop "-preview" and the like from some model names. */
+export function isSameModel(a: string, b: string): boolean {
+  const plain = (id: string) => 
+    id
+      .replace(/^models\//, "")
+      .replace(/-(preview|latest)\b/, "")
+      .replace(/-\d{2}-\d{4}$/, "");
+  return plain(a) === plain(b);
+}
+
+/** Swaps this browser's own voiceover counts for the ones Google reported. */
+export function withGoogleCounts(snap: UsageSnapshot, report: GoogleUsageReport): UsageSnapshot {
+  const ttsModels = { ...snap.ttsModels };
+  for (const id of TTS_MODEL_IDS) {
+    const live = report.models.find((m) => isSameModel(m.model, id));
+    const own = ttsModels[id] ?? { used: 0, limit: TTS_DEFAULT_DAILY_LIMIT };
+    ttsModels[id] = { ...own, used: live?.used ?? 0, limit: live?.limit ?? own.limit };
+  }
+  return { ...snap, ttsModels };
 }
 
 export function formatCountdown(targetMs: number, nowMs = Date.now()): string {
