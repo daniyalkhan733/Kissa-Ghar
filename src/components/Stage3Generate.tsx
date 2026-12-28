@@ -39,6 +39,10 @@ interface Stage3GenerateProps {
   prefs: StudioPreferences;
   onUpdateProject: (updater: (prev: Project) => Project) => void;
   onNextStage: () => void;
+  /** Start making every missing $0 clip as soon as the page opens */
+  autoStart?: boolean;
+  onAutoStarted?: () => void;
+  onAutoFinished?: () => void;
 }
 
 export function TakePreviewMedia({ take }: { take: VideoTake }) {
@@ -105,6 +109,9 @@ export function Stage3Generate({
   prefs,
   onUpdateProject,
   onNextStage,
+  autoStart = false,
+  onAutoStarted,
+  onAutoFinished,
 }: Stage3GenerateProps) {
   const { pushToast } = useToast();
   const prefMode: GenerationMode = prefs.generationMode || "free";
@@ -663,6 +670,17 @@ export function Stage3Generate({
       setQueuePaused(false);
     }
   };
+
+  // A project from the story box starts drawing by itself. Paid clips always wait for a click.
+  const autoRef = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoRef.current || prefMode !== "free") return;
+    autoRef.current = true;
+    onAutoStarted?.();
+    void handleGenerateAllMissing().then(() => onAutoFinished?.());
+    // Runs once for a new project, with the scenes it arrived with
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart]);
 
   const handleAddVoices = async () => {
     setQueueRunning(true);

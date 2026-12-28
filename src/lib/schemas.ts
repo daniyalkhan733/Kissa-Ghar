@@ -64,7 +64,7 @@ const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 /** Exact buildable look of a character. Stored on the asset so every scene draws the same person. */
 export const AvatarSpecSchema = z.object({
-  creature: z.enum(["human", "robot", "flyer", "bird", "quadruped"]).catch("human"),
+  creature: z.enum(["human", "robot", "flyer", "bird", "quadruped", "fish"]).catch("human"),
   build: z.enum(["child", "slim", "average", "large"]).catch("average"),
   skin: HexColor.catch("#c68642"),
   eyeColor: HexColor.catch("#3b2314"),
@@ -566,6 +566,58 @@ export const ScriptResponseSchema = z.object({
     .max(6)
     .catch([]),
   scenes: z.array(ScriptSceneDraftSchema).min(3).max(12),
+});
+
+/* -------------------------------------------------------------------------- */
+/* Master story box: any text in, a fully staged project out                  */
+/* -------------------------------------------------------------------------- */
+
+const shortText = (max: number) => z.string().transform((s) => s.trim().slice(0, max));
+
+/** A picture shown instead of characters: a computer screen, a pop-up message or a title card. */
+export const StoryInsertSchema = z.object({
+  kind: z.enum(["screen", "notice", "end"]),
+  text: shortText(200),
+});
+export type StoryInsert = z.infer<typeof StoryInsertSchema>;
+
+export const StoryShotSchema = z.object({
+  title: shortText(80),
+  durationSec: z.number().min(1).max(15).catch(3),
+  /** Exact cast name, "Narrator", or empty */
+  speaker: shortText(80).catch(""),
+  line: shortText(400).catch(""),
+  visualDescription: shortText(1200),
+  cameraPrompt: shortText(400).catch("Medium shot, slow push in"),
+  audioPrompt: shortText(400).catch(""),
+  topBanner: shortText(60).optional().catch(undefined),
+  insert: StoryInsertSchema.optional().catch(undefined),
+  plan: ScenePlanSchema,
+});
+export type StoryShot = z.infer<typeof StoryShotSchema>;
+
+export const StoryDraftSchema = z.object({
+  title: shortText(120),
+  logline: shortText(400).catch(""),
+  tone: shortText(200).catch("Warm, cinematic, wondrous"),
+  preset: StylePresetSchema.catch("pixar-3d"),
+  styleReason: shortText(160).catch(""),
+  cast: z.array(z.object({ name: shortText(80), description: shortText(1500) })).max(8).catch([]),
+  shots: z.array(StoryShotSchema).min(1).max(45),
+});
+export type StoryDraft = z.infer<typeof StoryDraftSchema>;
+
+export const StoryRequestSchema = z.object({
+  story: z.string().min(3, "Write or paste a story first.").max(40000),
+  /** Set when the user or the story itself already decided */
+  preset: StylePresetSchema.optional(),
+  aspectRatio: AspectRatioSchema.default("9:16"),
+  targetDurationSec: z.number().int().min(8).max(300).optional(),
+  /** What the built-in reader found, so the model keeps the same names */
+  characters: z.array(z.object({ name: z.string().max(80), description: z.string().max(1500) })).max(8).default([]),
+  /** "script" keeps every line word for word, "idea" lets the model write the dialogue */
+  format: z.enum(["script", "chat", "scenes", "story", "idea"]).default("story"),
+  textModel: z.string().optional(),
 });
 
 export const CritiqueRequestSchema = z.object({

@@ -27,6 +27,7 @@ import {
 import { BrandLogo, BrandSplash } from "@/components/BrandSplash";
 import { ProjectModal } from "@/components/ProjectModal";
 import { ProjectsHub } from "@/components/ProjectsHub";
+import { StoryBox } from "@/components/StoryBox";
 import { ShortcutsModal } from "@/components/ShortcutsModal";
 import { UsageMeterCard } from "@/components/UsageModal";
 import { Stage1Script } from "@/components/Stage1Script";
@@ -83,10 +84,17 @@ export default function KissaGharStudio() {
   const [hasEnvKey, setHasEnvKey] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>("");
-  const [view, setView] = useState<WorkspaceView>("studio");
+  const [view, setView] = useState<WorkspaceView>("projects");
   const [toolsTab, setToolsTab] = useState<StudioToolsTab>("assets");
   const [stage, setStage] = useState<StudioStage>("script");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [storyText, setStoryText] = useState("");
+  /** Project whose clips should start by themselves when the Generate page opens */
+  const [autoMakeId, setAutoMakeId] = useState<string>();
+  const screenRef = useRef({ view, stage, activeProjectId });
+  useEffect(() => {
+    screenRef.current = { view, stage, activeProjectId };
+  }, [view, stage, activeProjectId]);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [projectModal, setProjectModal] = useState<{
@@ -160,7 +168,6 @@ export default function KissaGharStudio() {
       const preferredId = loadedPrefs.activeProjectId;
       const found = list.find((p) => p.id === preferredId);
       setActiveProjectId(found ? found.id : list[0]?.id || "");
-      if (list.length === 0) setView("projects");
       setBootProgress(100);
       setBootStatus("Studio ready");
       setHydrated(true);
@@ -315,7 +322,11 @@ export default function KissaGharStudio() {
       message: `${project.title} • ${getStyle(project.styleBible.preset).label}`,
     });
 
-    // Draw the cast in the chosen style straight away, without holding up the page
+    await addCastArt(project);
+  };
+
+  /** Draws the cast in the chosen style straight away, without holding up the page */
+  const addCastArt = async (project: Project) => {
     const patches = await prepareCastArt(project, prefs);
     if (Object.keys(patches).length === 0) return;
     setProjects((prev) =>
@@ -326,6 +337,30 @@ export default function KissaGharStudio() {
         return updated;
       })
     );
+  };
+
+  /** Opens a project made from the story box, ready to draw or already drawing */
+  const handleStoryReady = async (project: Project, { makeClips }: { makeClips: boolean }) => {
+    await saveProject(project);
+    setProjects((prev) => [project, ...prev]);
+    setActiveProjectId(project.id);
+    handleUpdatePrefs({ ...prefs, activeProjectId: project.id });
+    setAutoMakeId(makeClips ? project.id : undefined);
+    setStage(makeClips ? "generate" : "script");
+    setView("studio");
+    setStoryText("");
+    pushToast({
+      kind: "success",
+      title: `${project.title} is ready to film`,
+      message: `${project.scenes.length} shots in ${getStyle(project.styleBible.preset).label} style.${makeClips ? " The clips are being made now." : ""}`,
+    });
+    await addCastArt(project);
+  };
+
+  const handleAutoFinished = (projectId: string) => {
+    // Only move on if the user is still watching this page
+    const now = screenRef.current;
+    if (now.view === "studio" && now.stage === "generate" && now.activeProjectId === projectId) setStage("preview");
   };
 
   const handleDuplicateProject = async (projectId: string) => {
@@ -897,6 +932,16 @@ export default function KissaGharStudio() {
                 onDeleteProject={handleDeleteProjectById}
                 onImportClick={() => importRef.current?.click()}
                 onLoadDemo={handleLoadDemoProject}
+                storyBox={
+                  <StoryBox
+                    text={storyText}
+                    onTextChange={setStoryText}
+                    prefs={prefs}
+                    keyConnected={keyConnected && prefs.validationStatus !== "invalid"}
+                    onOpenSettings={() => openTools("settings")}
+                    onProjectReady={handleStoryReady}
+                  />
+                }
               />
             )}
 
@@ -940,6 +985,9 @@ export default function KissaGharStudio() {
                     prefs={prefs}
                     onUpdateProject={handleUpdateProject}
                     onNextStage={() => setStage("preview")}
+                    autoStart={autoMakeId === activeProject.id}
+                    onAutoStarted={() => setAutoMakeId(undefined)}
+                    onAutoFinished={() => handleAutoFinished(activeProject.id)}
                   />
                 )}
 

@@ -1,52 +1,93 @@
 import { findCharacter, getSceneCast, normalizeName } from "./consistency";
 import { ScenePlanSchema, type ActorAction, type Emotion, type Project, type SceneItem, type ScenePlan } from "./schemas";
 
+// Devanagari words stand outside \b, which only knows Latin letters
 const ACTION_WORDS: Array<[RegExp, ActorAction]> = [
-  [/\b(phone call|on the phone|answers? (the|his|her|their) phone|phone (to|at) (his|her|their) ear)/, "phone-call"],
-  [/\b(laugh|giggl|cracks? up|burst(s|ing)? out)/, "laugh"],
-  [/\b(danc|groove|bhangra)/, "dance"],
-  [/\b(run|sprint|chase|rush|dash|flee)/, "run"],
-  [/\b(walk|stroll|step|march|enter|approach|wander)/, "walk"],
-  [/\b(jump|leap|hop|bounce)/, "jump"],
-  [/\b(cheer|celebrat|victory|arms up|hooray)/, "cheer"],
+  [/\b(phone call|phone rings?|on the phone|answers? (the|his|her|their) phone|phone (to|at) (his|her|their) ear)|फ़?ोन पर/, "phone-call"],
+  [/\b(laugh|giggl|cracks? up|burst(s|ing)? out|hans(ne|ta|ti|te|kar)\b)|हँस|हंस(ा|ी|ने|ते)/, "laugh"],
+  [/\b(danc|groove|bhangra|naach)|नाच/, "dance"],
+  [/\b(runs?\b|running|ran\b|sprint|chas(e|ing)|rush|dash|flee|bhaag)|भाग|दौड़/, "run"],
+  [/\b(walk|stroll|steps? |march|enter|approach|wander|went\b|chal(ta|ti|te|kar)\b)|चल(ा|ी|ता|ते|ने)|जाता|जाती/, "walk"],
+  [/\b(jump|leap|leapt|hops?\b|hopping|bounc|fl(y|ies|ew|ying)\b|kood)|कूद|उड़/, "jump"],
+  [/\b(cheer|celebrat|victory|wins?\b|won\b|arms up|hooray|hugs?\b)|जीत/, "cheer"],
   [/\b(wave|waving|greet|hello)/, "wave"],
   [/\b(point|gestur|shows? )/, "point"],
   [/\b(sit(s|ting)?\b|seated|crouch|kneel)/, "sit"],
   [/\b(trembl|scared|terrified|panic|cower|shiver)/, "scared"],
   [/\b(look(s|ing)? up|gaze|stares? up|watch(es)? the sky)/, "look-up"],
-  [/\b(hold|cup|carr|raise|lift|fold|cradle)/, "hold"],
+  [/\b(hold|cup|carr|raise|lift|fold|cradle|drink|eats?\b|eating|finds?\b|picks? up)/, "hold"],
 ];
 const EMOTION_WORDS: Array<[RegExp, Emotion]> = [
-  [/\b(half[- ]asleep|sleepy|drowsy|yawn|dozing|dozes)/, "sleepy"],
-  [/\b(angry|furious|rage|gussa|shout|yell)/, "angry"],
-  [/\b(scared|terrified|panic|afraid|nervous|trembl|darr)/, "scared"],
-  [/\b(surpris|shock|gasp|astonish|stunned|wide[- ]eyed)/, "surprised"],
-  [/\b(sad|cry|tears|lonely|disappoint|heartbroken|sorrow)/, "sad"],
+  [/\b(half[- ]asleep|sleepy|drowsy|yawn|dozing|dozes|tired|lazy|lazily)|थक/, "sleepy"],
+  [/\b(angry|angrily|furious|rage|gussa|shout|yell|fights?\b|attack)|गुस्स|चिल्ला/, "angry"],
+  [/\b(scared|terrified|panic|afraid|nervous|trembl|darr|dar (gaya|gayi)|frighten)|डर/, "scared"],
+  [/\b(surpris|shock|gasp|astonish|stunned|wide[- ]eyed|confus|suddenly|hairan)|हैरान|अचानक/, "surprised"],
+  [/\b(sad|sadly|cry|cries|crying|cried|tears|lonely|disappoint|heartbroken|sorrow|dukhi|udaas)|दुखी|रोने|रोता|रोती|उदास/, "sad"],
   [/\b(smug|smirk|swagger|sly|confident grin|unbothered)/, "smug"],
-  [/\b(happy|joy|smil|laugh|delight|excited|cheer|proud|celebrat)/, "happy"],
+  [/\b(happy|happily|joy|smil|laugh|delight|excited|cheer|proud|celebrat|khush|danc|amazing)|खुश|मुस्कु/, "happy"],
 ];
 const SETTINGS: Array<[RegExp, ScenePlan["setting"]["kind"], string]> = [
-  [/\b(office|cubicle|boardroom|desk job|corporate)/, "office", "#cbd5e1"],
-  [/\b(classroom|school|blackboard)/, "school", "#d9c9a3"],
-  [/\b(shop|store|stall|market|bazaar|chai cart|cafe)/, "shop", "#d8a05c"],
-  [/\b(rooftop|terrace|balcony|haveli)/, "rooftop", "#c8623f"],
-  [/\b(kitchen|bedroom|living room|home|house|room|indoors)/, "home", "#e0c49a"],
-  [/\b(forest|jungle|woods|trees|garden|park)/, "forest", "#4d7c3a"],
-  [/\b(beach|sea|ocean|shore|river|lake)/, "beach", "#e8cf98"],
-  [/\b(mountain|himalaya|cliff|snowy|valley)/, "mountain", "#7c8a99"],
-  [/\b(desert|dune|sand)/, "desert", "#e0b070"],
-  [/\b(stage|concert|theatre|theater|spotlight)/, "stage", "#7c2d5a"],
-  [/\b(space|planet|galaxy|spaceship|moon base|asteroid)/, "space", "#6b7280"],
-  [/\b(village|hut|farm|field|gaon)/, "village", "#c98f55"],
-  [/\b(street|road|city|alley|lane|gutter|platform|station)/, "street", "#b8a48c"],
+  [/\b(office|cubicle|boardroom|desk job|corporate|startup|co-?workers?|meeting|appraisal|server|daftar)|दफ़्?तर|ऑफिस/, "office", "#cbd5e1"],
+  [/\b(classroom|school|blackboard|college|exams?\b|homework|syllabus|teacher|hostel)|स्कूल|कक्षा/, "school", "#d9c9a3"],
+  [/\b(shop|store|stall|market|bazaar|chai cart|cafe|restaurant|dhaba|supermarket|bakery)|दुकान|बाज़?ार/, "shop", "#d8a05c"],
+  [/\b(rooftop|terrace|balcony|haveli|chhat)|छत/, "rooftop", "#c8623f"],
+    [/\b(forest|jungle|woods|trees|garden|park\b|jangal)|जंगल|बगीच|पेड़/, "forest", "#4d7c3a"],
+  [/\b(beach|sea|ocean|shore|river|lake|nadi|samundar|fisherman|underwater)|नदी|समुद्र|तालाब/, "beach", "#e8cf98"],
+  [/\b(mountain|himalaya|cliff|snowy|valley|pahad)|पहाड़/, "mountain", "#7c8a99"],
+  [/\b(desert|dunes?\b|sands?\b|registan)|रेगिस्तान/, "desert", "#e0b070"],
+  [/\b(stage|concert|theatre|theater|spotlight|kingdom|palace|castle|throne|mahal|darbar)|महल|दरबार/, "stage", "#7c2d5a"],
+  [/\b(control room|space ?(ship|station)?|planet|galaxy|spaceship|moon base|asteroid|astronaut|rocket|alien)|अंतरिक्ष/, "space", "#6b7280"],
+  [/\b(village|hut|farm(er)?\b|fields?\b|gaon)|गाँव|गांव|खेत|किसान/, "village", "#c98f55"],
+  [/\b(kitchen|bedroom|living room|home|house|room|indoors|ghar)\b|घर|कमरे/, "home", "#e0c49a"],
+  [/\b(street|road|city|town|alley|lane\b|gutter|platform|station|train|bus stop|traffic|sheher)|सड़क|शहर/, "street", "#b8a48c"],
 ];
 const PROPS: Array<[RegExp, ScenePlan["props"][number]["type"], string]> = [
   [/\blantern|diya/, "lantern", "#f59e0b"], [/\bcar\b|taxi|rickshaw/, "car", "#facc15"],
-  [/\bbook|letter|scroll|postcard|notebook/, "book", "#b45309"], [/\bcup|chai|tea|coffee/, "cup", "#e8c78a"],
+  [/\bbook|letter|scroll|postcard|notebook/, "book", "#b45309"], [/\bcup|\bchai|\btea\b|coffee|glass of (water|milk)/, "cup", "#e8c78a"],
   [/\bball|cricket|football/, "ball", "#dc2626"], [/\bboat/, "boat", "#f8fafc"], [/\bflower|marigold|rose\b/, "flower", "#f97316"],
   [/\blamp/, "lamp", "#fbbf24"], [/\bbench/, "bench", "#92400e"], [/\bcomputer|laptop|screen/, "computer", "#1e293b"],
   [/\bbox|crate|parcel|gift/, "box", "#a16207"], [/\btable|desk/, "table", "#92400e"], [/\bsign|board|poster/, "sign", "#15803d"],
 ];
+
+export const readAction = (text: string) => first(ACTION_WORDS, text.toLowerCase());
+export const readEmotion = (text: string) => first(EMOTION_WORDS, text.toLowerCase());
+
+/** Where a piece of text takes place, if it says so. */
+export function readPlace(text: string): { kind: ScenePlan["setting"]["kind"]; color: string } | undefined {
+  const t = text.toLowerCase();
+  // "A village near the river" is a village: the place named first is where the scene is
+  const [found] = SETTINGS.flatMap((s) => {
+    const at = t.search(s[0]);
+    return at < 0 ? [] : [{ at, kind: s[1], color: s[2] }];
+  }).sort((a, b) => a.at - b.at);
+  return found && { kind: found.kind, color: found.color };
+}
+
+export function readTime(text: string): ScenePlan["setting"]["time"] | undefined {
+  const t = text.toLowerCase();
+  if (/\b(night|midnight|moon|stars|blackout|raat)\b|रात/.test(t)) return "night";
+  if (/\b(dusk|sunset|twilight|golden hour|evening|shaam)\b|शाम/.test(t)) return "sunset";
+  if (/\b(dawn|sunrise|early morning|subah)\b|सुबह/.test(t)) return "dawn";
+  return /\b(morning|noon|afternoon|day|daytime|dopahar)\b|दिन|दोपहर/.test(t) ? "day" : undefined;
+}
+
+export function readParticles(text: string): ScenePlan["particles"] {
+  const t = text.toLowerCase();
+  return /\b(rain|monsoon|baarish|drizzle)|बारिश/.test(t) ? "rain" : /\bsnow/.test(t) ? "snow"
+    : /firefl|magic|glowing lantern|jugnu|जादू/.test(t) ? "fireflies" : /\bembers?\b|\bfire\b|flame/.test(t) ? "embers"
+      : /\bdust|sunbeam/.test(t) ? "dust" : "none";
+}
+
+export function readEffect(text: string): ScenePlan["effect"] {
+  const t = text.toLowerCase();
+  return /portal/.test(t) ? "portal" : /lightning|thunder/.test(t) ? "lightning" : /confetti|party|celebrat/.test(t) ? "confetti"
+    : /sparkle|glint|magic|glow|जादू/.test(t) ? "sparkle" : /speed lines|zoom|dash|sprint/.test(t) ? "speed-lines" : "none";
+}
+
+export function readProps(text: string): ScenePlan["props"] {
+  const t = text.toLowerCase();
+  return PROPS.filter(([re]) => re.test(t)).slice(0, 4).map(([, type, color], i) => ({ type, color, x: i % 2 ? -0.85 : 0.85, z: i < 2 ? 0.1 : -0.5 }));
+}
 
 const first = <T,>(list: Array<[RegExp, T, ...unknown[]]>, text: string): T | undefined => list.find(([re]) => re.test(text))?.[1];
 
@@ -63,8 +104,8 @@ export function buildLocalPlan(project: Project, scene: SceneItem, durationSec: 
   const visual = `${extra} ${scene.title} ${scene.visualDescription}`.toLowerCase();
   const camera = `${extra} ${scene.cameraPrompt}`.toLowerCase();
   const all = `${visual} ${place} ${scene.audioPrompt}`.toLowerCase();
-  const night = /\b(night|midnight|moon|stars|blackout)/.test(all);
-  const setting = SETTINGS.find(([re]) => re.test(visual)) ?? SETTINGS.find(([re]) => re.test(all));
+  const time = readTime(all) ?? "day";
+  const setting = readPlace(visual) ?? readPlace(all);
   const speaker = findCharacter(project.assets, scene.speaker);
 
   const actors = cast.map((c, i) => {
@@ -100,21 +141,16 @@ export function buildLocalPlan(project: Project, scene: SceneItem, durationSec: 
             : /tilt(s|ing)? up|low[- ]angle/.test(camera) ? "tilt-up"
               : /tilt(s|ing)? down|descent|crane/.test(camera) ? "tilt-down"
                 : /static|locked/.test(camera) ? "static" : /drift|glide|handheld/.test(camera) ? "drift" : "zoom-in",
-    particles: /\b(rain|monsoon|baarish|drizzle)/.test(all) ? "rain" : /\bsnow/.test(all) ? "snow"
-      : /firefl|magic|glowing lantern/.test(all) ? "fireflies" : /ember|fire|flame/.test(all) ? "embers"
-        : /dust|sunbeam/.test(all) ? "dust" : "none",
-    effect: /portal/.test(all) ? "portal" : /lightning|thunder/.test(visual) ? "lightning" : /confetti|party|celebrat/.test(visual) ? "confetti"
-      : /sparkle|glint|magic/.test(visual) ? "sparkle" : /speed lines|zoom|dash|sprint/.test(visual) ? "speed-lines" : "none",
+    particles: readParticles(all),
+    effect: readEffect(visual),
     accentColor: /emerald|green/.test(visual) ? "#22c55e" : /\bblue|rain/.test(visual) ? "#60a5fa" : "#f59e0b",
     setting: {
-      kind: setting?.[1] ?? "street",
-      time: night ? "night" : /\b(dusk|sunset|twilight|golden hour|evening)/.test(all) ? "sunset" : /\b(dawn|sunrise|early morning)/.test(all) ? "dawn" : "day",
-      primaryColor: setting?.[2] ?? "#b8a48c",
-      accentColor: night ? "#fbbf24" : "#f59e0b",
+      kind: setting?.kind ?? "street",
+      time,
+      primaryColor: setting?.color ?? "#b8a48c",
+      accentColor: time === "night" ? "#fbbf24" : "#f59e0b",
     },
-    props: PROPS.filter(([re]) => re.test(visual)).slice(0, 4).map(([, type, color], i) => ({
-      type, color, x: i % 2 ? -0.85 : 0.85, z: i < 2 ? 0.1 : -0.5,
-    })),
+    props: readProps(visual),
     actors,
     beats,
   });

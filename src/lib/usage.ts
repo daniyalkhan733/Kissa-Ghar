@@ -224,6 +224,7 @@ export function recordApiUsage(
     }
   } else if (
     endpointPath.includes("/api/script") ||
+    endpointPath.includes("/api/story") ||
     endpointPath.includes("/api/critique") ||
     endpointPath.includes("/api/refine") ||
     endpointPath.includes("/api/video/free-scene") ||
@@ -232,7 +233,7 @@ export function recordApiUsage(
   ) {
     if (ok) {
       snap.text.used += 1;
-      if (endpointPath.includes("/api/script")) snap.breakdown.scripts += 1;
+      if (endpointPath.includes("/api/script") || endpointPath.includes("/api/story")) snap.breakdown.scripts += 1;
       else if (endpointPath.includes("/api/video/free-scene")) snap.breakdown.scenes += 1;
       else if (endpointPath.includes("/api/assets/generate")) snap.breakdown.assets += 1;
       else if (endpointPath.includes("/api/refine")) snap.breakdown.refines += 1;

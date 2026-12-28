@@ -88,9 +88,11 @@ export function deriveAvatarSpec(name: string, description: string): AvatarSpec 
     ? "robot"
     : has(/\b(firefly|butterfly|bee|fairy light|dragonfly|spirit orb)\b/) && !has(/\b(girl|boy|man|woman)\b/)
       ? "flyer"
-      : has(/\b(sparrow|bird|parrot|crow|owl|peacock|pigeon|duck|hen)\b/) && !has(/\b(girl|boy|man|woman)\b/)
+      : has(/\b(fish|goldfish|whale|dolphin|shark)\b/) && !has(/\b(girl|boy|man|woman)\b/)
+        ? "fish"
+      : has(/\b(sparrow|bird|parrot|crow|owl|peacock|pigeon|duck|hen|eagle|chicken|rooster|penguin|swan)\b/) && !has(/\b(girl|boy|man|woman)\b/)
         ? "bird"
-        : has(/\b(dog|puppy|cat|kitten|fox|lion|tiger|cow|goat|elephant|horse|rabbit|wolf|bear)\b/) &&
+        : has(/\b(dog|puppy|cat|kitten|fox|lion|tiger|cow|goat|elephant|horse|rabbit|wolf|bear|monkey|mouse|squirrel|deer|donkey|camel|sheep|lamb|pig|buffalo|panda|turtle|tortoise|dragon|dinosaur)\b/) &&
             !has(/\b(girl|boy|man|woman|human)\b/)
           ? "quadruped"
           : "human";
@@ -141,7 +143,7 @@ export function deriveAvatarSpec(name: string, description: string): AvatarSpec 
 
   return AvatarSpecSchema.parse({
     creature,
-    build: child ? "child" : has(/\b(large|burly|stocky|heavy|fat|chubby|broad|muscular|hulking)\b/) ? "large"
+    build: child ? "child" : has(/\b(large|giant|huge|burly|stocky|heavy|fat|chubby|broad|muscular|hulking)\b/) ? "large"
       : has(/\b(slim|thin|lean|skinny|lanky|petite)\b/) ? "slim" : "average",
     skin: SKINS.find(([re]) => re.test(text))?.[1]
       ?? (creature === "human" ? pick(["#d6a071", "#c68b59", "#b97a4a"], 7) : anyColor ?? "#c99a6b"),
@@ -193,11 +195,14 @@ const DETAIL_CHECKS: Array<[string, RegExp]> = [
 /** Scores how fully a character is defined and lists what is still missing. */
 export function scoreCharacterDetail(description: string): { score: number; missing: string[] } {
   const text = description.toLowerCase();
-  const missing = DETAIL_CHECKS.filter(([, re]) => !re.test(text)).map(([label]) => label);
+  // An animal or a robot is complete without a haircut and clothes
+  const creature = deriveAvatarSpec("", description).creature !== "human";
+  const checked = creature ? DETAIL_CHECKS.filter(([label]) => ["face", "signature detail"].includes(label)) : DETAIL_CHECKS;
+  const missing = checked.filter(([, re]) => !re.test(text)).map(([label]) => label);
   const colorCount = new Set(words(text).filter((w) => COLORS[w])).size;
   if (colorCount < 2) missing.push("exact colours");
-  const checks = DETAIL_CHECKS.length + 1;
+  const checks = checked.length + 1;
   const base = ((checks - missing.length) / checks) * 80;
-  const length = Math.min(20, (description.trim().length / 220) * 20);
+  const length = Math.min(20, (description.trim().length / (creature ? 100 : 220)) * 20);
   return { score: Math.round(base + length), missing };
 }

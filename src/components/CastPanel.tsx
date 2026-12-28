@@ -254,7 +254,7 @@ export function CastPanel({ project, prefs, onUpdateProject, onOpenAssetLibrary 
 }
 
 const CHOICES: Array<{ key: keyof AvatarSpec; label: string; options: string[] }> = [
-  { key: "creature", label: "Kind", options: ["human", "robot", "flyer", "bird", "quadruped"] },
+  { key: "creature", label: "Kind", options: ["human", "robot", "flyer", "bird", "quadruped", "fish"] },
   { key: "build", label: "Build", options: ["child", "slim", "average", "large"] },
   { key: "hairStyle", label: "Hair", options: ["bald", "short", "spiky", "long", "bob", "bun", "braid", "curly", "sides"] },
   { key: "facialHair", label: "Facial hair", options: ["none", "mustache", "handlebar", "beard", "long-beard"] },

@@ -1270,9 +1270,31 @@ function buildCreature(kit: Kit, spec: AvatarSpec, ph: number): CharacterRig {
   const legs: THREE.Group[] = [];
   const wings: THREE.Group[] = [];
   const head = new THREE.Group();
-  const flying = spec.creature === "flyer";
+  const fish = spec.creature === "fish";
+  const flying = spec.creature === "flyer" || fish;
 
-  if (flying) {
+  if (fish) {
+    const belly = kit.mesh(kit.ball(0.72), color, { fabric: true });
+    belly.scale.set(0.92, 0.95, 1.25);
+    body.add(at(belly, 0, 0, -0.18));
+    addFace(body, 0.72, 0);
+    const fin = (w: number, h: number, c: string) => {
+      const m = kit.mesh(kit.ball(1), c);
+      m.scale.set(w, h, 0.07);
+      return m;
+    };
+    const edge = shade(color, -0.12);
+    for (const s of [-1, 1]) {
+      const w = at(new THREE.Group(), s * 0.6, -0.08, -0.05);
+      w.add(at(fin(0.42, 0.24, edge), s * 0.36, -0.06, 0, 0, 0, s * -0.35));
+      body.add(w);
+      wings.push(w);
+    }
+    body.add(at(fin(0.5, 0.42, edge), 0, 0.72, -0.35, 0, Math.PI / 2, 0));
+    // The tail is turned a little so it can be seen from the front
+    for (const s of [-1, 1]) body.add(at(fin(0.62, 0.26, edge), 0.62, s * 0.3 + 0.1, -1.05, 0, -0.5, s * 0.65));
+    body.position.y = 2.3;
+  } else if (flying) {
     const glow = kit.mesh(kit.ball(0.5), spec.accessoryColor, { glow: 0.55 });
     body.add(glow);
     head.add(new THREE.Group());
@@ -1346,8 +1368,15 @@ function buildCreature(kit: Kit, spec: AvatarSpec, ph: number): CharacterRig {
     wings.push(tail);
     if (spec.accessories.includes("scarf") || spec.accessories.includes("chain")) head.add(at(kit.mesh(new THREE.TorusGeometry(0.52, 0.1, 12, 36), spec.accessoryColor), 0, -0.68, -0.15, Math.PI / 2 - 0.35));
   }
+  if (spec.headwear === "crown") {
+    // Birds and beasts wear the crown on their head, a fish on its back
+    const [top, r] = fish ? [0.78, 0.34] : spec.creature === "bird" ? [0.62, 0.36] : [0.8, 0.4];
+    const holder = flying ? body : head;
+    holder.add(at(kit.mesh(kit.tube(r, r * 0.94, 0.22), spec.headwearColor, { metal: true }), 0, top, 0));
+    for (let i = 0; i < 6; i++) holder.add(at(kit.mesh(new THREE.ConeGeometry(0.09, 0.26, 8), spec.headwearColor, { metal: true }), Math.cos((i / 6) * 6.283) * r * 0.88, top + 0.22, Math.sin((i / 6) * 6.283) * r * 0.88));
+  }
   const baseY = body.position.y;
-  const small = spec.creature === "flyer" ? 0.95 : 0.9;
+  const small = flying ? 0.95 : 0.9;
   root.scale.setScalar(small);
   const hands = at(new THREE.Group(), 0, 1.2, 1.4);
   hands.visible = false;
@@ -1356,7 +1385,7 @@ function buildCreature(kit: Kit, spec: AvatarSpec, ph: number): CharacterRig {
     root,
     height: (flying ? 3.5 : 3.4) * small,
     width: 2.9 * small,
-    headY: (flying ? 2.6 : 2.45) * small,
+    headY: (fish ? 2.3 : flying ? 2.6 : 2.45) * small,
     hands,
     update(t, state, mouth, gaze) {
       const moving = state.action === "walk" || state.action === "run";
@@ -1366,7 +1395,7 @@ function buildCreature(kit: Kit, spec: AvatarSpec, ph: number): CharacterRig {
       if (flying) {
         body.position.set(Math.sin(t * 1.3 + ph) * 0.22, baseY + Math.sin(t * 2.1 + ph) * 0.2 + (lively ? Math.abs(a) * 0.3 : 0), 0);
         body.rotation.z = Math.sin(t * 1.7) * 0.12;
-        wings.forEach((w, i) => (w.rotation.y = (i ? 1 : -1) * (0.35 + Math.sin(t * 46) * 0.55)));
+        wings.forEach((w, i) => (w.rotation.y = (i ? 1 : -1) * (0.35 + Math.sin(t * (fish ? 7 : 46)) * 0.55)));
       } else {
         body.position.y = baseY + (lively ? Math.abs(a) * (state.action === "walk" ? 0.09 : 0.42) : Math.sin(t * 2.2 + ph) * 0.02);
         body.rotation.z = lively ? a * 0.05 : 0;
