@@ -5,9 +5,20 @@ import {
   removeMediaFile,
   WORLD_FILE,
 } from "@/lib/diskStore";
+import { cloudPath } from "@/lib/cloudPaths";
+import {
+  readCloudList,
+  removeCloudFiles,
+  storageMode,
+  updateCloudList,
+  WORLD_LIST,
+} from "@/lib/cloudStore";
 import { WorldAssetSchema, type WorldAsset } from "@/lib/schemas";
 
+const noStore = () => NextResponse.json({ ok: false, mode: "none" }, { status: 501 });
+
 async function readWorld(): Promise<WorldAsset[]> {
+  if (storageMode() === "cloud") return readCloudList<WorldAsset>(WORLD_LIST);
   await ensureStudioDirs();
   try {
     const raw = await fs.readFile(WORLD_FILE, "utf8");
@@ -18,12 +29,14 @@ async function readWorld(): Promise<WorldAsset[]> {
   }
 }
 
-async function writeWorld(list: WorldAsset[]): Promise<void> {
-  await ensureStudioDirs();
-  await fs.writeFile(WORLD_FILE, JSON.stringify(list, null, 2), "utf8");
+async function changeWorld(change: (list: WorldAsset[]) => WorldAsset[]): Promise<void> {
+  if (storageMode() === "cloud") return updateCloudList(WORLD_LIST, change);
+  const next = change(await readWorld());
+  await fs.writeFile(WORLD_FILE, JSON.stringify(next, null, 2), "utf8");
 }
 
 export async function GET() {
+  if (storageMode() === "none") return noStore();
   try {
     const items = await readWorld();
     items.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
@@ -37,6 +50,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (storageMode() === "none") return noStore();
   try {
     const body = await req.json();
     const parsed = WorldAssetSchema.safeParse(body?.item);
@@ -47,15 +61,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const list = await readWorld();
     const updated: WorldAsset = { ...parsed.data, updatedAt: Date.now() };
-    const idx = list.findIndex((i) => i.id === updated.id);
-    if (idx >= 0) {
-      list[idx] = updated;
-    } else {
-      list.unshift(updated);
-    }
-    await writeWorld(list);
+    await changeWorld((list) =>
+      list.some((i) => i.id === updated.id)
+        ? list.map((i) => (i.id === updated.id ? updated : i))
+        : [updated, ...list]
+    );
     return NextResponse.json({ ok: true, item: updated });
   } catch (err) {
     return NextResponse.json(
@@ -66,15 +77,15 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (storageMode() === "none") return noStore();
   try {
     const id = req.nextUrl.searchParams.get("id");
     if (!id) {
       return NextResponse.json({ ok: false, error: "Missing world asset id" }, { status: 400 });
     }
-    const list = await readWorld();
-    const next = list.filter((i) => i.id !== id);
-    await writeWorld(next);
-    await removeMediaFile(`world:${id}`);
+    await changeWorld((list) => list.filter((i) => i.id !== id));
+    if (storageMode() === "cloud") await removeCloudFiles([cloudPath(`world:${id}`)]);
+    else await removeMediaFile(`world:${id}`);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json(

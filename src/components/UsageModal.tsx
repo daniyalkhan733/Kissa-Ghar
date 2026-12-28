@@ -178,7 +178,9 @@ function GoogleConnection({ status, live }: { status: GoogleUsageStatus | null; 
                 ).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Google can be about 3 minutes behind.`
               : connected
                 ? `Connected${status?.projectId ? ` to ${status.projectId}` : ""}, but Google's numbers are not available.`
-                : "Connect Google once to see the real numbers for your whole project."}
+                : status?.unavailable
+                  ? "Google's real numbers can be connected in the app on your own computer."
+                  : "Connect Google once to see the real numbers for your whole project."}
           </p>
         </div>
         {connected && (
@@ -206,7 +208,7 @@ function GoogleConnection({ status, live }: { status: GoogleUsageStatus | null; 
         </p>
       )}
 
-      {status && !live && (
+      {status && !live && !status.unavailable && (
         <details className="mt-3 text-[11px] text-indigo-100/80" open={connected || undefined}>
           <summary className="cursor-pointer font-semibold text-[#fcac20]">
             How to connect (about 5 minutes, once)

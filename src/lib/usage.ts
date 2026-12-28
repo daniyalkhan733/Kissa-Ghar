@@ -54,6 +54,8 @@ export interface GoogleUsageReport {
 
 export interface GoogleUsageStatus {
   connected: boolean;
+  /** True in the online version, which cannot keep the key file. */
+  unavailable?: boolean;
   projectId?: string;
   report?: GoogleUsageReport;
   error?: string;

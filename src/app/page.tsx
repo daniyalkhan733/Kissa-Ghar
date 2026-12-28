@@ -12,7 +12,6 @@ import {
   FolderPlus,
   Gauge,
   Globe2,
-  HardDrive,
   ImagePlus,
   Keyboard,
   Layers,
@@ -29,6 +28,7 @@ import { ProjectModal } from "@/components/ProjectModal";
 import { ProjectsHub } from "@/components/ProjectsHub";
 import { StoryBox } from "@/components/StoryBox";
 import { ShortcutsModal } from "@/components/ShortcutsModal";
+import { StorageBadge } from "@/components/StorageBadge";
 import { UsageMeterCard } from "@/components/UsageModal";
 import { Stage1Script } from "@/components/Stage1Script";
 import { Stage2Assets } from "@/components/Stage2Assets";
@@ -1062,10 +1062,7 @@ export default function KissaGharStudio() {
                 <Keyboard className="h-3 w-3" />
                 <span>Shortcuts (?)</span>
               </button>
-              <span className="hidden items-center gap-1 sm:inline-flex">
-                <HardDrive className="h-3 w-3 text-indigo-200/40" />
-                <span className="font-mono">Local workspace</span>
-              </span>
+              {hydrated && <StorageBadge />}
               <span className="inline-flex items-center gap-1.5">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${

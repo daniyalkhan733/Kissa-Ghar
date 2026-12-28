@@ -1,5 +1,15 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { projectMediaKeys } from "./cloudPaths";
 import { createDemoProject, DEFAULT_PREFERENCES } from "./constants";
+import {
+  cloudIsOn,
+  deleteCloudProject,
+  mediaChanged,
+  projectChanged,
+  syncProjects,
+  type CloudIndexEntry,
+  type LocalStore,
+} from "./cloudSync";
 import type { GlobalCharacter, Project, StudioPreferences, WorldAsset } from "./schemas";
 
 interface KissaGharDB extends DBSchema {
@@ -19,6 +29,8 @@ interface KissaGharDB extends DBSchema {
       blob: Blob;
       mimeType: string;
       updatedAt: number;
+      /** Version in the online store, when this is a copy of it */
+      etag?: string;
     };
   };
 }
@@ -74,7 +86,26 @@ function getDB(): Promise<IDBPDatabase<KissaGharDB>> {
   return dbPromise;
 }
 
-export function getStorageModeInfo(): { mode: "disk" | "browser"; location: string } {
+/** True while the server keeps files, on this computer or online. */
+const serverKeepsFiles = () => cloudIsOn() || diskAvailable !== false;
+
+/** The browser's own copy, used while syncing with the online store. */
+const localStore: LocalStore = {
+  putProject: async (project) => void (await (await getDB()).put("projects", project)),
+  removeProject: async (id) => (await getDB()).delete("projects", id),
+  getProject: async (id) => (await getDB()).get("projects", id),
+  getMedia: async (key) => (await (await getDB()).get("blobs", key))?.blob,
+  setMediaTag: async (key, etag) => {
+    const db = await getDB();
+    const record = await db.get("blobs", key);
+    if (record) await db.put("blobs", { ...record, etag }, key);
+  },
+};
+
+export function getStorageModeInfo(): { mode: "disk" | "cloud" | "browser"; location: string } {
+  if (cloudIsOn()) {
+    return { mode: "cloud", location: "Private online storage (Vercel Blob)" };
+  }
   if (diskAvailable) {
     return { mode: "disk", location: detectedStorageDir };
   }
@@ -156,9 +187,23 @@ export async function loadAllProjects(): Promise<Project[]> {
     if (res.ok) {
       const json = (await res.json()) as {
         ok: boolean;
+        mode?: "disk" | "cloud";
         storageDir?: string;
         projects?: Project[];
+        index?: CloudIndexEntry[];
       };
+      if (json.ok && json.mode === "cloud") {
+        diskAvailable = false;
+        const synced = await syncProjects(json.index ?? [], idbList, localStore);
+        if (synced.length === 0 && !hasSeededDemo()) {
+          const demo = createDemoProject();
+          markDemoSeeded();
+          await saveProject(demo);
+          return [demo];
+        }
+        markDemoSeeded();
+        return synced.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      }
       if (json.ok) {
         diskAvailable = true;
         if (json.storageDir) detectedStorageDir = json.storageDir;
@@ -242,6 +287,7 @@ export async function saveProject(project: Project): Promise<void> {
   // Write to IndexedDB cache
   const db = await getDB();
   await db.put("projects", stamped);
+  projectChanged(stamped.id);
   // Write to local project folder `studio-data/projects/`
   if (diskAvailable !== false) {
     const ok = await syncProjectToDisk(stamped);
@@ -252,6 +298,15 @@ export async function saveProject(project: Project): Promise<void> {
 export async function deleteProject(projectId: string): Promise<void> {
   const db = await getDB();
   const project = await db.get("projects", projectId);
+  const others = (await db.getAll("projects")).filter((p) => p.id !== projectId);
+  if (project && cloudIsOn()) {
+    const inUse = new Set(others.flatMap(projectMediaKeys));
+    for (const key of projectMediaKeys(project)) if (!inUse.has(key)) await db.delete("blobs", key);
+    await db.delete("projects", projectId);
+    markDemoSeeded();
+    await deleteCloudProject(project, others);
+    return;
+  }
   if (project) {
     const tx = db.transaction("blobs", "readwrite");
     for (const asset of project.assets) {
@@ -308,7 +363,7 @@ export async function saveVaultCharacter(character: GlobalCharacter): Promise<vo
   const db = await getDB();
   await db.put("vault", stamped);
 
-  if (diskAvailable !== false) {
+  if (serverKeepsFiles()) {
     await fetch("/api/storage/vault", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -322,7 +377,7 @@ export async function deleteVaultCharacter(charId: string): Promise<void> {
   await db.delete("vault", charId);
   await db.delete("blobs", vaultBlobKey(charId));
 
-  if (diskAvailable !== false) {
+  if (serverKeepsFiles()) {
     await fetch(`/api/storage/vault?id=${encodeURIComponent(charId)}`, {
       method: "DELETE",
     }).catch(() => {});
@@ -370,10 +425,40 @@ export function parseImportedVaultJson(raw: string): GlobalCharacter[] {
 /* Binary Media Blobs (studio-data/media/ first, IndexedDB backup/fallback)   */
 /* -------------------------------------------------------------------------- */
 
+/** Files already compared with the online store since the page was opened. */
+const checkedOnline = new Set<string>();
+
+/** Clips and voices never change under the same name; pictures are checked once per visit. */
+async function getCloudBlob(key: string): Promise<Blob | undefined> {
+  const db = await getDB();
+  const record = await db.get("blobs", key);
+  if (record && (/^(take|scenevo):/.test(key) || checkedOnline.has(key))) return record.blob;
+  try {
+    const res = await fetch(`/api/storage/media?key=${encodeURIComponent(key)}`, {
+      cache: "no-store",
+      headers: record?.etag ? { "x-known-version": record.etag } : undefined,
+    });
+    if (res.status === 304 || res.status === 404) checkedOnline.add(key);
+    if (res.ok) {
+      const blob = await res.blob();
+      checkedOnline.add(key);
+      await db
+        .put("blobs", { blob, mimeType: blob.type, updatedAt: Date.now(), etag: res.headers.get("ETag") ?? undefined }, key)
+        .catch(() => {}); // the browser is full: use it without keeping a copy
+      return blob;
+    }
+  } catch {
+    // offline: use the browser's copy
+  }
+  return record?.blob;
+}
+
 export async function saveBlob(key: string, blob: Blob, mimeType?: string): Promise<void> {
   const finalMime = mimeType || blob.type || "application/octet-stream";
   const db = await getDB();
   await db.put("blobs", { blob, mimeType: finalMime, updatedAt: Date.now() }, key);
+  checkedOnline.add(key);
+  mediaChanged([key]);
 
   if (diskAvailable !== false) {
     await uploadBlobToDisk(key, blob, finalMime);
@@ -381,6 +466,7 @@ export async function saveBlob(key: string, blob: Blob, mimeType?: string): Prom
 }
 
 export async function getBlob(key: string): Promise<Blob | undefined> {
+  if (cloudIsOn()) return getCloudBlob(key);
   // Prefer disk copy so manually replaced files in studio-data/ show up live!
   if (diskAvailable !== false) {
     try {
@@ -404,7 +490,7 @@ export async function deleteBlob(key: string): Promise<void> {
   const db = await getDB();
   await db.delete("blobs", key);
 
-  if (diskAvailable !== false) {
+  if (serverKeepsFiles()) {
     await fetch(`/api/storage/media?key=${encodeURIComponent(key)}`, {
       method: "DELETE",
     }).catch(() => {});

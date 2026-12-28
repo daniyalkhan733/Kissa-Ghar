@@ -5,9 +5,20 @@ import {
   removeMediaFile,
   VAULT_FILE,
 } from "@/lib/diskStore";
+import { cloudPath } from "@/lib/cloudPaths";
+import {
+  readCloudList,
+  removeCloudFiles,
+  storageMode,
+  updateCloudList,
+  VAULT_LIST,
+} from "@/lib/cloudStore";
 import { GlobalCharacterSchema, type GlobalCharacter } from "@/lib/schemas";
 
+const noStore = () => NextResponse.json({ ok: false, mode: "none" }, { status: 501 });
+
 async function readVault(): Promise<GlobalCharacter[]> {
+  if (storageMode() === "cloud") return readCloudList<GlobalCharacter>(VAULT_LIST);
   await ensureStudioDirs();
   try {
     const raw = await fs.readFile(VAULT_FILE, "utf8");
@@ -18,12 +29,14 @@ async function readVault(): Promise<GlobalCharacter[]> {
   }
 }
 
-async function writeVault(list: GlobalCharacter[]): Promise<void> {
-  await ensureStudioDirs();
-  await fs.writeFile(VAULT_FILE, JSON.stringify(list, null, 2), "utf8");
+async function changeVault(change: (list: GlobalCharacter[]) => GlobalCharacter[]): Promise<void> {
+  if (storageMode() === "cloud") return updateCloudList(VAULT_LIST, change);
+  const next = change(await readVault());
+  await fs.writeFile(VAULT_FILE, JSON.stringify(next, null, 2), "utf8");
 }
 
 export async function GET() {
+  if (storageMode() === "none") return noStore();
   try {
     const characters = await readVault();
     characters.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
@@ -37,6 +50,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (storageMode() === "none") return noStore();
   try {
     const body = await req.json();
     const parsed = GlobalCharacterSchema.safeParse(body?.character);
@@ -47,15 +61,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const list = await readVault();
     const updatedChar: GlobalCharacter = { ...parsed.data, updatedAt: Date.now() };
-    const idx = list.findIndex((c) => c.id === updatedChar.id);
-    if (idx >= 0) {
-      list[idx] = updatedChar;
-    } else {
-      list.unshift(updatedChar);
-    }
-    await writeVault(list);
+    await changeVault((list) =>
+      list.some((c) => c.id === updatedChar.id)
+        ? list.map((c) => (c.id === updatedChar.id ? updatedChar : c))
+        : [updatedChar, ...list]
+    );
     return NextResponse.json({ ok: true, character: updatedChar });
   } catch (err) {
     return NextResponse.json(
@@ -66,15 +77,15 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  if (storageMode() === "none") return noStore();
   try {
     const id = req.nextUrl.searchParams.get("id");
     if (!id) {
       return NextResponse.json({ ok: false, error: "Missing character id" }, { status: 400 });
     }
-    const list = await readVault();
-    const next = list.filter((c) => c.id !== id);
-    await writeVault(next);
-    await removeMediaFile(`vault:${id}`);
+    await changeVault((list) => list.filter((c) => c.id !== id));
+    if (storageMode() === "cloud") await removeCloudFiles([cloudPath(`vault:${id}`)]);
+    else await removeMediaFile(`vault:${id}`);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json(
