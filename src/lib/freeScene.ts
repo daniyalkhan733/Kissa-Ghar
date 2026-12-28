@@ -2,6 +2,7 @@ import { apiFetch } from "./api";
 import { getAssetBlob, getAvatar } from "./cast";
 import { composeVideoPrompt, findCharacter, getSceneCast, voiceForScene } from "./consistency";
 import { buildStyleSummary, getStyle } from "./constants";
+import { getBlob } from "./storage";
 import { isComedy } from "./styles";
 import { renderFreeClip, type FreeClip } from "./freeRender";
 import { base64ToBlob } from "./media";
@@ -32,8 +33,8 @@ async function getVoice(
   const voiceName = voiceForScene(project, scene, prefs.ttsVoice || "Kore");
   if (scene.voiceoverAudioKey) {
     try {
-      const res = await fetch(`/api/storage/media?key=${encodeURIComponent(scene.voiceoverAudioKey)}`, { cache: "no-store" });
-      if (res.ok) return { blob: await res.blob(), voiceName, live: false };
+      const blob = await getBlob(scene.voiceoverAudioKey);
+      if (blob) return { blob, voiceName, live: false };
     } catch {
       // fall through to the live voice
     }

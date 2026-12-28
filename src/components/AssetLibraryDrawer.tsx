@@ -343,7 +343,7 @@ export function AssetLibraryDrawer({
       pushToast({
         kind: "success",
         title: `Saved "${char.name}" globally`,
-        message: "Reusable across every project via studio-data/vault/",
+        message: "Reusable across every project",
       });
     } finally {
       setVaultSaving(false);
@@ -787,7 +787,7 @@ export function AssetLibraryDrawer({
             <span className="truncate font-mono">{storageInfo.location}</span>
           </span>
           <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 font-medium text-emerald-300">
-            {storageInfo.mode === "disk" ? "Disk Folder" : "Browser DB"}
+            {{ disk: "Disk Folder", cloud: "Online", browser: "This Browser" }[storageInfo.mode]}
           </span>
         </div>
       </aside>

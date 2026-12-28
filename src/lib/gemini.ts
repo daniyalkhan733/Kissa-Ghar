@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextRequest } from "next/server";
+import { hasAccess } from "./access";
 import {
   DEFAULT_IMAGE_MODEL,
   DEFAULT_TEXT_MODEL,
@@ -15,7 +16,7 @@ export function resolveApiKey(req: NextRequest): {
     return { apiKey: headerKey, source: "header" };
   }
   const envKey = process.env.GEMINI_API_KEY?.trim();
-  if (envKey) {
+  if (envKey && hasAccess(req)) {
     return { apiKey: envKey, source: "env" };
   }
   return { apiKey: undefined, source: "none" };

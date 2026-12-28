@@ -394,7 +394,7 @@ export function StudioSettingsPage({
           <div className="rounded-xl border border-indigo-200/10 bg-[#0b091a] p-3.5 text-xs text-indigo-200/65">
             <div className="flex items-center gap-2 font-semibold text-white">
               <HardDrive className="h-3.5 w-3.5 text-[#fcac20]" />
-              Local Workspace Storage ({storageMode.mode === "disk" ? "Disk Folder" : "IndexedDB"})
+              Workspace Storage ({{ disk: "Disk Folder", cloud: "Online", browser: "This Browser" }[storageMode.mode]})
             </div>
             <p className="mt-1 break-all font-mono text-[10px] text-emerald-300">
               {storageMode.location}

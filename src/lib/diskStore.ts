@@ -1,5 +1,8 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { sanitizeId } from "./cloudPaths";
+
+export { sanitizeId };
 
 export const STUDIO_DATA_DIR = path.join(process.cwd(), "studio-data");
 export const PROJECTS_DIR = path.join(STUDIO_DATA_DIR, "projects");
@@ -7,12 +10,6 @@ export const VAULT_DIR = path.join(STUDIO_DATA_DIR, "vault");
 export const VAULT_FILE = path.join(VAULT_DIR, "characters.json");
 export const WORLD_FILE = path.join(VAULT_DIR, "world.json");
 export const MEDIA_DIR = path.join(STUDIO_DATA_DIR, "media");
-
-export function sanitizeId(raw: string): string {
-  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, "");
-  if (!cleaned) throw new Error("Invalid storage ID");
-  return cleaned;
-}
 
 export async function ensureStudioDirs() {
   await Promise.all([

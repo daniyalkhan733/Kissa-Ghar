@@ -8,9 +8,33 @@ import {
   sanitizeId,
   STUDIO_DATA_DIR,
 } from "@/lib/diskStore";
+import { cloudPath } from "@/lib/cloudPaths";
+import { listCloud, removeCloudFiles, sendCloudFile, storageMode } from "@/lib/cloudStore";
 import type { Project } from "@/lib/schemas";
 
-export async function GET() {
+/** Online without a store: the app keeps its work in the browser instead. */
+const noStore = () => NextResponse.json({ ok: false, mode: "none" }, { status: 501 });
+
+export async function GET(req: NextRequest) {
+  const mode = storageMode();
+  if (mode === "none") return noStore();
+  if (mode === "cloud") {
+    try {
+      const id = req.nextUrl.searchParams.get("id");
+      if (id) return await sendCloudFile(cloudPath(`project:${id}`));
+      const files = await listCloud("projects/");
+      return NextResponse.json({
+        ok: true,
+        mode,
+        index: files
+          .filter((f) => f.path.endsWith(".json"))
+          .map((f) => ({ id: f.path.slice("projects/".length, -".json".length), etag: f.etag })),
+      });
+    } catch (err) {
+      console.error("[projects]", err instanceof Error ? err.message : err);
+      return NextResponse.json({ ok: false, error: "The online storage could not be read." }, { status: 502 });
+    }
+  }
   try {
     await ensureStudioDirs();
     const files = (await fs.readdir(PROJECTS_DIR)).filter((f) => f.endsWith(".json"));
@@ -27,6 +51,7 @@ export async function GET() {
     projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     return NextResponse.json({
       ok: true,
+      mode,
       storageDir: STUDIO_DATA_DIR,
       projects,
     });
@@ -39,6 +64,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  // Online, projects are uploaded straight to the store
+  if (storageMode() !== "disk") return noStore();
   try {
     await ensureStudioDirs();
     const body = (await req.json()) as { project?: Project };
@@ -59,6 +86,21 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const mode = storageMode();
+  if (mode === "none") return noStore();
+  if (mode === "cloud") {
+    try {
+      const id = req.nextUrl.searchParams.get("id");
+      if (!id) return NextResponse.json({ ok: false, error: "Missing project id" }, { status: 400 });
+      // The browser lists the files, because it knows which ones another project still uses
+      const { keys = [] } = (await req.json().catch(() => ({}))) as { keys?: string[] };
+      await removeCloudFiles([cloudPath(`project:${id}`), ...keys.map(cloudPath)]);
+      return NextResponse.json({ ok: true });
+    } catch (err) {
+      console.error("[projects]", err instanceof Error ? err.message : err);
+      return NextResponse.json({ ok: false, error: "The project could not be deleted online." }, { status: 502 });
+    }
+  }
   try {
     await ensureStudioDirs();
     const id = req.nextUrl.searchParams.get("id");

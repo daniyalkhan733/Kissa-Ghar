@@ -411,13 +411,19 @@ export function SettingsDrawer({
           <section className="rounded-lg border border-white/10 bg-zinc-950/70 p-3 text-xs text-zinc-400">
             <div className="flex items-center gap-2 font-medium text-zinc-300">
               <HardDrive className="h-3.5 w-3.5 text-amber-400" />
-              Project & Media Storage ({getStorageModeInfo().mode === "disk" ? "Local Folder" : "IndexedDB"})
+              Project & Media Storage ({{ disk: "Local Folder", cloud: "Online", browser: "This Browser" }[getStorageModeInfo().mode]})
             </div>
             <p className="mt-1 break-all font-mono text-[10px] text-emerald-300">
               {getStorageModeInfo().location}
             </p>
             <p className="mt-1 text-[11px] text-zinc-500">
-              All projects, Character Vault portraits, assets, generated `.webm`/`.mp4` clips, and audio tracks are saved directly to your project folder (`studio-data/`, gitignored).
+              {
+                {
+                  disk: "All projects, Character Vault portraits, assets, clips and audio tracks are saved directly to your project folder (studio-data/, gitignored).",
+                  cloud: "All projects, Character Vault portraits, assets, clips and audio tracks are saved to your private online storage.",
+                  browser: "All projects, portraits, assets, clips and audio tracks are saved in this browser only.",
+                }[getStorageModeInfo().mode]
+              }
               {storageInfo ? ` Browser cache: ${storageInfo.usedMb} MB.` : ""}
             </p>
           </section>
